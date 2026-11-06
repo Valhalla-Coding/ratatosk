@@ -5,6 +5,7 @@ import aiohttp
 import pytest
 
 from ratatosk.comfy import Comfy
+from ratatosk.db import Db
 from ratatosk.gateway_comfy import make_comfy_app
 from ratatosk.gateway_llm import AppContext
 from ratatosk.gpuqueue import P_LLM, GpuQueue
@@ -34,7 +35,7 @@ class FakeEngine:
 
 
 @pytest.fixture
-async def rig(aiohttp_server, aiohttp_client):
+async def rig(aiohttp_server, aiohttp_client, tmp_path):
     state = ComfyState()
     fake = await aiohttp_server(make_app(state))
     settings = Settings(comfy_url=str(fake.make_url("")).rstrip("/"), image_wait_seconds=5)
@@ -50,7 +51,8 @@ async def rig(aiohttp_server, aiohttp_client):
 
     r = Rig()
     r.state, r.settings, r.scheduler, r.engine = state, settings, scheduler, engine
-    ctx = AppContext(settings, scheduler, engine, db=None, models_provider=lambda: [])
+    r.db = Db(tmp_path / "t.db")
+    ctx = AppContext(settings, scheduler, engine, db=r.db, models_provider=lambda: [])
     r.client = await aiohttp_client(make_comfy_app(Route(8188, "comfy"), ctx))
 
     async def hold_gpu(gate):
@@ -142,3 +144,21 @@ async def test_drop_line_interrupts_comfy_clears_its_queue_and_runs_at_once(rig)
     result = await asyncio.wait_for(rig.scheduler.run_llm(Rank(-1000, True, "boss"), MODEL, 5000, urgent), 5)
     assert result == "done" and seen == ["ran"]
     assert rig.state.interrupts == 1 and rig.state.cleared == 1
+
+
+async def test_an_image_request_is_logged_as_done_with_its_wait(rig):
+    await rig.client.post("/prompt", json={"prompt": {}}, headers={"User-Agent": "SillyTavern/1.0"})
+    [row] = rig.db.recent()
+    assert (row["route"], row["profile"], row["status"], row["user_agent"]) == ("8188", "image", "ok", "SillyTavern/1.0")
+    assert row["queue_seconds"] is not None and row["seconds"] >= row["queue_seconds"]
+
+
+async def test_an_image_request_that_never_got_the_gpu_is_logged_as_an_error(rig):
+    rig.settings.image_wait_seconds = 0.1
+    gate = asyncio.Event()
+    llm = await rig.hold_gpu(gate)
+    await rig.client.post("/prompt", json={"prompt": {}})
+    [row] = rig.db.recent()
+    assert row["status"] == "error" and "busy" in row["error"].lower()
+    gate.set()
+    await llm

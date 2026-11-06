@@ -1,4 +1,5 @@
 import asyncio
+import time
 
 import aiohttp
 from aiohttp import WSMsgType, web
@@ -34,18 +35,35 @@ def make_comfy_app(route: Route, ctx: AppContext) -> web.Application:
         """Queued image jobs: wait for the GPU, free the model, then hand the job to ComfyUI."""
         body = await request.read()
         headers = _clean(request.headers)
+        started, waited, status, error = time.monotonic(), None, "ok", None
 
         async def forward():
+            nonlocal waited, status, error
+            waited = time.monotonic() - started  # the wait for the GPU, including stopping the text engine
             async with request.app[SESSION].post(base() + request.path_qs, data=body, headers=headers) as up:
+                if up.status >= 400:
+                    status, error = "error", f"ComfyUI answered {up.status}"
                 return web.Response(body=await up.read(), status=up.status, headers=_clean(up.headers))
 
         try:
             rank = rank_request(ctx.settings, route, request.remote, request.headers.get("User-Agent", ""))
             return await ctx.scheduler.run_image(forward, rank)
         except GpuBusy as exc:
-            return web.json_response({"error": f"GPU busy: {exc}"}, status=503)
+            status, error = "error", f"GPU busy: {exc}"
+            return web.json_response({"error": error}, status=503)
         except Preempted as exc:
-            return web.json_response({"error": str(exc)}, status=503)
+            status, error = "dropped", str(exc)
+            return web.json_response({"error": error}, status=503)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            status, error = "error", f"ComfyUI did not answer: {exc}"
+            return web.json_response({"error": error}, status=502)
+        except asyncio.CancelledError:
+            status, error = "cancelled", "the client disconnected"
+            raise
+        finally:  # an image job has no tokens; "seconds" is the time until ComfyUI took the job, not the drawing time
+            ctx.db.log_request(str(route.port), "image", "-", 0, 0, 0, time.monotonic() - started, status,
+                               client=request.remote, user_agent=request.headers.get("User-Agent", "")[:200],
+                               path=request.path, stream=0, queue_seconds=waited, error=error)
 
     async def proxy_ws(request: web.Request):
         server = web.WebSocketResponse(max_msg_size=0)  # ComfyUI sends large preview frames

@@ -302,7 +302,8 @@ function drawRecent(focusId) {
     const program = (r.user_agent || "").split("/")[0].split(" ")[0];
     const door = cell(tr, doorNames[r.route] || r.route + " " + r.profile);
     door.append(el("span", { className: "who", textContent: [r.client, program].filter(Boolean).join(" \u00b7 ") }));
-    cell(tr, r.model, "hide-m"); cell(tr, r.prompt_tokens.toLocaleString("sv-SE") + " \u2192 " + r.gen_tokens.toLocaleString("sv-SE"), "n hide-m nowrap");
+    const picture = r.profile === "image";  // a picture job has no model name or token counts
+    cell(tr, picture ? "-" : r.model, "hide-m"); cell(tr, picture ? "-" : r.prompt_tokens.toLocaleString("sv-SE") + " \u2192 " + r.gen_tokens.toLocaleString("sv-SE"), "n hide-m nowrap");
     cell(tr, r.tokens_per_second == null ? "-" : fmt(r.tokens_per_second) + " tok/s", "n hide-m nowrap");
     const [text, kind] = r.status === "dropped" ? [r.error || "dropped", "drop"] : STATUS[r.status] || [r.status, "wait"];
     cell(tr, "").append(el("span", { className: "pill " + kind, textContent: text }));
