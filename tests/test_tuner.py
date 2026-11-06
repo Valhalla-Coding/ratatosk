@@ -150,33 +150,69 @@ async def test_a_setting_that_fails_to_load_is_recorded_and_skipped(rig):
     assert "no memory" in q8["error"] and doc["state"] == "done" and "q8_0" not in " ".join(doc["applied"])
 
 
-async def test_a_request_stops_the_benchmark_and_it_carries_on_from_where_it_stopped(rig):
-    slow = asyncio.Event()
+async def wait_for(check, what="the condition"):
+    for _ in range(400):
+        if check():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"never happened: {what}")
+
+
+async def test_a_request_pauses_the_benchmark_and_it_carries_on_by_itself_after_a_quiet_spell(rig, monkeypatch):
+    monkeypatch.setattr(tuner, "QUIET_SECONDS", 3600)
+    monkeypatch.setattr(tuner, "POLL_SECONDS", 0.02)
+    hold = asyncio.Event()
     original = rig.tuner._bench
 
     async def gated(bucket):
-        if rig.engine.extra and not slow.is_set():  # the first setting after the default holds until a request cuts in
+        if rig.engine.extra and not hold.is_set():  # the first setting after the default holds until a request cuts in
             await asyncio.sleep(30)
         return await original(bucket)
 
     rig.tuner._bench = gated
     await rig.tuner.start(MODEL, 8192)
-    for _ in range(100):
-        doc = rig.db.tune_get("m", 8192)
-        if doc and doc["candidates"]:
-            break
-        await asyncio.sleep(0.02)
+    await wait_for(lambda: (rig.db.tune_get("m", 8192) or {"candidates": []})["candidates"], "the default was measured")
     await rig.queue.submit(Job("chat", P_LLM, lambda: asyncio.sleep(0)))  # a real request arrives
-    await rig.finish()
+    await wait_for(lambda: rig.db.tune_get("m", 8192)["state"] == "paused", "it paused")
     doc = rig.db.tune_get("m", 8192)
-    assert doc["state"] == "paused" and [c["name"] for c in doc["candidates"]] == ["default"]
-    slow.set()
+    assert [c["name"] for c in doc["candidates"]] == ["default"] and "carries on after" in doc["message"]
+    assert rig.tuner.running() and rig.tuner.state["current"] == "waiting for a quiet moment"  # still on, just waiting
+    hold.set()
+    monkeypatch.setattr(tuner, "QUIET_SECONDS", 0)  # the quiet spell is over
     before = len(rig.engine.calls)
-    await rig.tuner.start(MODEL, 8192)
     await rig.finish()
     doc = rig.db.tune_get("m", 8192)
     assert doc["state"] == "done" and len(doc["candidates"]) == 6
-    assert rig.engine.calls[before][1] != ()  # it did not measure the default again
+    assert all(call[1] != () for call in rig.engine.calls[before:])  # the default was not measured a second time
+
+
+async def test_stop_ends_a_paused_benchmark_for_good(rig, monkeypatch):
+    monkeypatch.setattr(tuner, "QUIET_SECONDS", 3600)
+    monkeypatch.setattr(tuner, "POLL_SECONDS", 0.02)
+
+    async def slow(bucket):
+        await asyncio.sleep(30)
+
+    rig.tuner._bench = slow
+    await rig.tuner.start(MODEL, 8192)
+    await wait_for(lambda: rig.db.tune_get("m", 8192) and rig.db.tune_get("m", 8192)["state"] == "running" and rig.engine.calls, "measuring")
+    await rig.queue.submit(Job("chat", P_LLM, lambda: asyncio.sleep(0)))
+    await wait_for(lambda: rig.db.tune_get("m", 8192)["state"] == "paused", "it paused")
+    await rig.tuner.stop()
+    assert not rig.tuner.running() and rig.tuner.state is None
+    assert rig.db.tune_get("m", 8192)["state"] == "paused" and "Stopped" in rig.db.tune_get("m", 8192)["message"]
+
+
+async def test_benchmark_everything_runs_the_unfinished_models_smallest_first_and_skips_the_finished(rig):
+    small, big, done = Model("small", Path("/m/s.gguf"), 10, Path("/m")), Model("big", Path("/m/b.gguf"), 99, Path("/m")), Model("done", Path("/m/d.gguf"), 5, Path("/m"))
+    rig.db.tune_put({"model": "done", "bucket": 16384, "state": "done", "candidates": [], "applied": [], "applied_name": "default", "message": ""})
+    todo = rig.tuner.unfinished([big, done, small], 16384)
+    assert [m.id for m in todo] == ["small", "big"]
+    await rig.tuner.start_many(todo, 16384)
+    assert rig.tuner.state["of"] == 2
+    await rig.finish()
+    assert rig.db.tune_get("small", 16384)["state"] == "done" and rig.db.tune_get("big", 16384)["state"] == "done"
+    assert rig.db.tune_get("done", 16384)["candidates"] == []  # left alone
 
 
 async def test_switching_a_model_off_stops_its_tuned_settings_from_being_used(rig):
@@ -237,3 +273,22 @@ async def test_the_page_can_start_stop_choose_and_reset_a_benchmark(rig, aiohttp
     assert rig.tuner.applied("m", 8192) == ()
     assert (await client.post("/api/tune/apply", json={"model": "m", "bucket": 8192, "name": "no such"})).status == 404
     assert (await client.delete("/api/tune/m")).status == 200 and rig.db.tunes("m") == []
+
+
+async def test_the_page_can_benchmark_everything_not_yet_done(rig, aiohttp_client, tmp_path):
+    from ratatosk.gateway_llm import AppContext
+    from ratatosk.web import make_ui_app
+
+    async def no_gpu():
+        return None
+
+    ctx = AppContext(rig.settings, rig.scheduler, rig.engine, rig.db, lambda: [MODEL], tuner=rig.tuner)
+    client = await aiohttp_client(make_ui_app(ctx, tmp_path / "settings.json", gpu_reader=no_gpu))
+    resp = await client.post("/api/tune/start", json={"all": True, "bucket": 16384})
+    assert resp.status == 202 and (await resp.json())["started"] == ["m"]
+    await rig.finish()
+    again = await client.post("/api/tune/start", json={"all": True, "bucket": 16384})
+    assert again.status == 409 and "already" in (await again.json())["error"]  # nothing left to do
+    other = await client.post("/api/tune/start", json={"all": True, "bucket": 8192})
+    assert other.status == 202  # a different context size is a different job
+    await rig.finish()

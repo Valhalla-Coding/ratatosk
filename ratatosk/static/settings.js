@@ -380,8 +380,20 @@ async function openTune(m) {
   document.getElementById("tunedlg").showModal();
 }
 
+const describeRun = run => run.current === "waiting" ? "Waiting for the GPU to be free."
+  : run.current === "waiting for a quiet moment" ? "Paused: a request came in. It carries on after a few minutes without requests." : "Measuring: " + run.current + ".";
+
+function drawTuneAll() {
+  const run = tuneData.running, stop = document.getElementById("tune-all-stop"), go = document.getElementById("tune-all");
+  go.disabled = !!run; stop.hidden = !run;
+  const name = run && MODELS.find(x => x.id === run.model);
+  document.getElementById("tune-all-status").textContent = run
+    ? `Benchmarking ${run.position} of ${run.of}${name ? ": " + name.file.replace(/\.gguf$/i, "") : ""}. ${describeRun(run)}` : "";
+}
+
 function drawTune() {
-  const m = tuneModel; if (!m) return;
+  drawTuneAll();
+  const m = tuneModel; if (!m) { clearTimeout(tuneTimer); if (tuneData.running) tuneTimer = setTimeout(loadTune, 2000); return; }
   const bucket = +document.getElementById("tune-bucket").value || 16384, run = tuneData.running;
   const mine = run && run.model === m.id, busy = !!run;
   const doc = tuneData.results.find(d => d.model === m.id && d.bucket === bucket);
@@ -389,7 +401,7 @@ function drawTune() {
   go.disabled = busy; go.textContent = doc && doc.state === "paused" ? "Carry on" : doc && doc.state === "done" ? "Run again" : "Start";
   stop.hidden = !mine;
   status.className = doc && doc.state === "error" ? "err" : "dim";
-  status.textContent = mine ? `${run.current === "waiting" ? "Waiting for the GPU to be free." : "Measuring: " + run.current + "."} (${run.done} of about ${run.total} done)`
+  status.textContent = mine ? `${describeRun(run)} (${run.done} of about ${run.total} done)`
     : busy ? "Another model is being benchmarked." : doc ? doc.message : "Not benchmarked at this context size yet.";
   const table = document.getElementById("tune-table"), rows = document.getElementById("tune-rows");
   table.hidden = !doc || !doc.candidates.length; rows.replaceChildren();
@@ -406,7 +418,7 @@ function drawTune() {
   }
   document.getElementById("tune-use").checked = !S.tuned_off.includes(m.id);
   clearTimeout(tuneTimer);
-  if (busy && document.getElementById("tunedlg").open) tuneTimer = setTimeout(loadTune, 2000);
+  if (busy) tuneTimer = setTimeout(loadTune, 2000);
 }
 
 function initTune() {
@@ -427,7 +439,13 @@ function initTune() {
   };
   const dlg = document.getElementById("tunedlg");
   document.getElementById("tune-close").onclick = () => dlg.close();
-  dlg.addEventListener("close", () => clearTimeout(tuneTimer));
+  dlg.addEventListener("close", () => { clearTimeout(tuneTimer); loadTune(); });
+  document.getElementById("tune-all").onclick = async () => {
+    const res = await fetch("/api/tune/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true, bucket: 16384 }) });
+    if (!res.ok) document.getElementById("tune-all-status").textContent = (await res.json()).error;
+    else loadTune();
+  };
+  document.getElementById("tune-all-stop").onclick = async () => { await fetch("/api/tune/stop", { method: "POST" }); loadTune(); };
 }
 
 function nameDialog(m) {
@@ -462,7 +480,7 @@ function deleteDialog(m) {
   dlg.showModal();
 }
 
-async function loadModels() { MODELS = await (await fetch("/api/models")).json(); drawModels(); }
+async function loadModels() { MODELS = await (await fetch("/api/models")).json(); drawModels(); if (document.getElementById("tune-all")) loadTune(); }
 
 async function findFiles() {
   const out = document.getElementById("find-out"), url = document.getElementById("hf-url").value.trim();

@@ -18,6 +18,7 @@ from ratatosk.gpuqueue import P_TUNE, Job
 
 TYPICAL_PROMPT, TYPICAL_REPLY = 4000, 300  # a roleplay request: long prompt, short reply; both speeds matter
 BENCH_PROMPT_TOKENS, BENCH_REPLY_TOKENS = 1500, 64
+QUIET_SECONDS, POLL_SECONDS = 300, 5.0  # a paused benchmark carries on after this long without any request
 GAIN = 0.05  # a setting must make a typical request at least this much faster to be applied by itself
 PARAGRAPH = ("The old lighthouse keeper climbed the spiral stairs each evening, counting the iron steps as his father had taught him, "
              "and trimmed the wick while the harbour bells rang across the water. ")
@@ -71,33 +72,78 @@ class Tuner:
         return self._task is not None and not self._task.done()
 
     async def start(self, model, bucket: int) -> None:
+        await self.start_many([model], bucket)
+
+    async def start_many(self, models: list, bucket: int) -> None:
+        """Benchmark these models one after another. A request pauses it; it carries on by itself after a quiet spell."""
         if self.running():
             raise RuntimeError("a benchmark is already running")
-        doc = self.db.tune_get(model.id, bucket)
-        if not doc or doc["state"] == "done":  # a paused or failed one carries on; a finished one starts over
-            doc = {"model": model.id, "bucket": bucket, "candidates": [], "applied": [], "applied_name": "default"}
-        doc.update(state="running", message="Waiting for the GPU to be free.")
-        self.db.tune_put(doc)
-        self.state = {"model": model.id, "bucket": bucket, "current": "waiting", "done": len(doc["candidates"]),
-                      "total": 1 + sum(len(s) for s in stages(self.settings.threads))}
-        self._task = asyncio.ensure_future(self._job(model, bucket, doc))
+        if not models:
+            raise ValueError("there is nothing to benchmark")
+        self.state = {"model": models[0].id, "bucket": bucket, "current": "waiting", "done": 0, "position": 1, "of": len(models),
+                      "total": 1 + sum(len(st) for st in stages(self.settings.threads))}
+        self._task = asyncio.ensure_future(self._runner(models, bucket))
+
+    def unfinished(self, models: list, bucket: int) -> list:
+        """The models with no finished benchmark at this context size, smallest first."""
+        todo = [m for m in models if (self.db.tune_get(m.id, bucket) or {}).get("state") != "done"]
+        return sorted(todo, key=lambda m: m.size)
 
     async def stop(self) -> None:
         if self._task:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
 
-    async def _job(self, model, bucket: int, doc: dict) -> None:
+    async def _runner(self, models: list, bucket: int) -> None:
+        try:
+            for position, model in enumerate(models, 1):
+                self.state.update(model=model.id, position=position, done=0, current="waiting")
+                await self._run_one(model, bucket)
+        finally:
+            self.state = None
+            self.scheduler.touch()  # the idle timer starts from the end of the benchmark
+
+    async def _run_one(self, model, bucket: int) -> None:
+        doc = self.db.tune_get(model.id, bucket)
+        if not doc or doc["state"] == "done":  # a paused or failed one carries on; a finished one starts over
+            doc = {"model": model.id, "bucket": bucket, "candidates": [], "applied": [], "applied_name": "default"}
+        try:
+            while True:
+                doc.update(state="running", message="Waiting for the GPU to be free.")
+                self.db.tune_put(doc)
+                self.state.update(done=len(doc["candidates"]), current="waiting")
+                if await self._attempt(model, bucket, doc) != "paused":
+                    return
+                doc.update(state="paused", message=f"A request came in. It carries on after {QUIET_SECONDS / 60:g} minutes without requests; press Stop to end it.")
+                self.db.tune_put(doc)
+                self.state["current"] = "waiting for a quiet moment"
+                await self._quiet()
+        except asyncio.CancelledError:  # the user pressed Stop
+            doc.update(state="paused", message="Stopped. Press Carry on to continue from here.")
+            raise
+        finally:
+            self.db.tune_put(doc)
+
+    async def _attempt(self, model, bucket: int, doc: dict) -> str:
+        """One go at the search as a lowest-priority job. Returns "paused" when a request cut in, else the search's own end state."""
         try:
             await self.scheduler.queue.submit(Job(f"tune:{model.id}", P_TUNE, lambda: self._search(model, bucket, doc)))
         except asyncio.CancelledError:
-            doc.update(state="paused", message="A request came in, or you stopped it. Start again to carry on from here.")
+            if asyncio.current_task().cancelling():  # Stop, not a request
+                raise
+            return "paused"
         except Exception as exc:  # ponytail: the message is shown in the benchmark window
             doc.update(state="error", message=str(exc))
-        finally:
-            self.db.tune_put(doc)
-            self.state = None
-            self.scheduler.touch()  # the idle timer starts from the end of the benchmark
+        return doc["state"]
+
+    async def _quiet(self) -> None:
+        """Wait until nothing has used the GPU for a while."""
+        sched = self.scheduler
+        while True:
+            snap = sched.queue.snapshot()
+            if snap["running"] is None and not snap["pending"] and sched.clock() - sched._last_activity >= QUIET_SECONDS:
+                return
+            await asyncio.sleep(POLL_SECONDS)
 
     async def _search(self, model, bucket: int, doc: dict) -> None:
         done = {c["name"]: c for c in doc["candidates"]}
@@ -180,14 +226,17 @@ def add_routes(app: web.Application, ctx, settings_path) -> None:
 
     async def start(request: web.Request):
         body = await body_of(request)
-        model, bucket = find(body.get("model")), body.get("bucket")
-        if model is None or bucket not in BUCKETS:
+        bucket = body.get("bucket")
+        models = tuner.unfinished(ctx.models_provider(), bucket) if body.get("all") and bucket in BUCKETS else [find(body.get("model"))]
+        if None in models or bucket not in BUCKETS:
             return web.json_response({"error": "send a model id and one of the context sizes"}, status=400)
         try:
-            await tuner.start(model, bucket)
+            await tuner.start_many(models, bucket)
         except RuntimeError as exc:
             return web.json_response({"error": str(exc)}, status=409)
-        return web.json_response({"started": model.id}, status=202)
+        except ValueError:
+            return web.json_response({"error": "every model already has a finished benchmark at this context size"}, status=409)
+        return web.json_response({"started": [m.id for m in models]}, status=202)
 
     async def stop(_):
         await tuner.stop()
