@@ -91,3 +91,12 @@ def test_a_skill_with_trigger_words_applies_only_when_the_request_mentions_one()
     body = {"messages": [{"role": "user", "content": "tell me about the dragon"}]}
     assert inject(copy.deepcopy(body), [skill(trigger=["sword"])], "/v1/chat/completions", "tell me about the dragon") is None
     assert inject(body, [skill(trigger=["DRAGON"])], "/v1/chat/completions", "tell me about the dragon")["names"] == ["s"]
+
+
+def test_the_roleplay_humanizer_that_ships_with_ratatosk_fits_well_inside_the_default_budget():
+    from pathlib import Path
+    from ratatosk.settings import Settings
+    shipped = {s.name: s for s in skills.load_all(Path(__file__).resolve().parents[1] / "skills")}
+    rp = shipped["humanizer-rp"]
+    assert rp.title == "Humanizer (roleplay)" and rp.position == "end" and rp.trigger == ()
+    assert skills.estimate_tokens(rp.text) <= Settings().skills_budget  # the long humanizer is about 8,000; this one has to be a small fraction
