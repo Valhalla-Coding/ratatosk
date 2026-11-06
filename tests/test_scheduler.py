@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from ratatosk.engine import EngineError
-from ratatosk.gpuqueue import P_LLM, GpuQueue
+from ratatosk.gpuqueue import P_LLM, GpuQueue, Job
 from ratatosk.models import Model
 from ratatosk.scheduler import GpuBusy, Scheduler
 from ratatosk.settings import Settings
@@ -237,5 +237,38 @@ async def test_an_image_job_frees_the_other_image_programs_but_not_its_own():
 
         await scheduler.run_image(draw, backend=forge)
         assert calls == [("free", "comfy"), ("draw",)]  # ComfyUI let go before Forge started; Forge was left alone
+    finally:
+        await queue.stop()
+
+
+async def test_a_job_the_program_has_accepted_but_not_started_still_holds_the_gpu():
+    calls = []
+    answers = [0, 0, 1, 0]  # idle, idle, busy, idle: the program starts a moment after it accepted the job
+
+    class Program:
+        async def free(self):
+            pass
+
+        async def pending(self):
+            calls.append("pending")
+            return answers.pop(0) if answers else 0
+
+    queue = GpuQueue()
+    queue.start()
+    try:
+        program = Program()
+        scheduler = Scheduler(Settings(), queue, FakeEngine([]), program, poll_seconds=0.01)
+
+        async def draw():
+            return "ok"
+
+        await scheduler.run_image(draw, backend=program, grace=2)
+        seen = []
+
+        async def next_job():
+            seen.append(len(calls))
+
+        await queue.submit(Job("next", P_LLM, next_job))
+        assert seen == [4]  # the next job waited for the busy phase to start and finish
     finally:
         await queue.stop()

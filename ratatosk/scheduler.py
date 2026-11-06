@@ -65,7 +65,7 @@ class Scheduler:
 
         return await self.queue.submit(Job(f"llm:{model.id}", rank.priority, run, preempt=rank.preempt, owner=rank.label, door=rank.door, who=rank.who))
 
-    async def run_image(self, handler: Callable[[], Awaitable[Any]], rank: "Rank | int" = P_IMAGE, backend: Any = None) -> Any:
+    async def run_image(self, handler: Callable[[], Awaitable[Any]], rank: "Rank | int" = P_IMAGE, backend: Any = None, grace: float = 0) -> Any:
         """`backend` is the image door's program (anything with pending() and interrupt()); without one, `self.images` stands in."""
         rank, backend = _as_rank(rank), backend or self.images
         started = asyncio.Event()
@@ -84,6 +84,10 @@ class Scheduler:
                 self._last_activity = self.clock()
 
         async def after():
+            if grace:  # the program accepted the job but may not have started it yet: give it time to show as busy
+                until = self.clock() + grace
+                while await backend.pending() == 0 and self.clock() < until:
+                    await asyncio.sleep(self.poll_seconds)
             deadline = self.clock() + IMAGE_HOLD_MAX_SECONDS
             while await backend.pending() > 0 and self.clock() < deadline:
                 await asyncio.sleep(self.poll_seconds)

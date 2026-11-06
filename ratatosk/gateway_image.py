@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 
 import aiohttp
@@ -15,6 +16,7 @@ SESSION = web.AppKey("session", aiohttp.ClientSession)
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
               "transfer-encoding", "upgrade", "content-length"}
 MAX_BODY = 256 * 2**20  # image uploads and large workflows go through this app
+JOIN_GRACE = 10.0  # seconds a page's Generate may take to show up as busy after its request was accepted
 
 
 def _clean(headers) -> dict:
@@ -32,7 +34,22 @@ def make_image_app(route: Route, ctx: AppContext) -> web.Application:
         await app[SESSION].close()
 
     async def prompt(request: web.Request):
-        """Queued image jobs: wait for the GPU, free the model, then hand the job to ComfyUI."""
+        return await queued(request, backend.blocking, 0)
+
+    async def join(request: web.Request):
+        """The Stable Diffusion WebUI page sends every button through one Gradio call. Only a generation (its first
+        argument is a task id like "task(abc)") is a picture job; the rest is the page working and passes through."""
+        try:
+            data = json.loads(await request.read()).get("data")
+            first = data[0] if isinstance(data, list) and data else None
+        except (ValueError, AttributeError):
+            first = None
+        if isinstance(first, str) and first.startswith("task("):
+            return await queued(request, False, JOIN_GRACE)  # the call returns at once; the page draws afterwards
+        return await passthrough(request)
+
+    async def queued(request: web.Request, blocking: bool, grace: float):
+        """Queued image jobs: wait for the GPU, free the model, then hand the job to the program."""
         body = await request.read()
         headers = _clean(request.headers)
         started, waited, status, error = time.monotonic(), None, "ok", None
@@ -46,13 +63,13 @@ def make_image_app(route: Route, ctx: AppContext) -> web.Application:
                         status, error = "error", f"{route.title()} answered {up.status}"
                     return web.Response(body=await up.read(), status=up.status, headers=_clean(up.headers))
             except asyncio.CancelledError:
-                if backend.blocking:  # the program is still drawing for a caller that is gone, or was pushed aside
+                if blocking:  # the program is still drawing for a caller that is gone, or was pushed aside
                     await asyncio.shield(backend.interrupt())
                 raise
 
         try:
             rank = rank_request(ctx.settings, route, request.remote, request.headers.get("User-Agent", ""))
-            return await ctx.scheduler.run_image(forward, rank, backend)
+            return await ctx.scheduler.run_image(forward, rank, backend, grace)
         except GpuBusy as exc:
             status, error = "error", f"GPU busy: {exc}"
             return web.json_response({"error": error}, status=503)
@@ -109,5 +126,7 @@ def make_image_app(route: Route, ctx: AppContext) -> web.Application:
     app.on_cleanup.append(close_session)
     for path in backend.job_paths():  # a path that is not listed here just passes through
         app.router.add_post(path, prompt)
+    if route.backend == "sdwebui":
+        app.router.add_post("/queue/join", join)
     app.router.add_route("*", "/{tail:.*}", passthrough)
     return app

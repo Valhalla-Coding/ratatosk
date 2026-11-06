@@ -66,6 +66,8 @@ A program has to be able to **unload its model**. Ratatosk frees the GPU for tex
 
 Start Stable Diffusion WebUI with `--api`, or it has no `/sdapi` calls for Ratatosk to use. Each door in Settings has a Test connection button that checks the program answers the way its kind needs (nothing is unloaded by the test). A door's own port must differ from its program's.
 
+Stable Diffusion WebUI's own page works through its door too: pressing Generate there is queued like any other picture, because Ratatosk recognises the page's generate request (its first argument is a `task(...)` id). Other clicks on the page pass straight through.
+
 A custom door is refused unless it names an unload call. Everything else a program serves (its web page, model lists, uploads) passes straight through.
 
 ## Updates

@@ -187,6 +187,7 @@ async def other(aiohttp_server, aiohttp_client, tmp_path):
     fake.router.add_post("/sdapi/v1/unload-checkpoint", record)
     fake.router.add_post("/sdapi/v1/interrupt", record)
     fake.router.add_get("/sdapi/v1/progress", progress)
+    fake.router.add_post("/queue/join", record)
     fake.router.add_post("/make", record)
     fake.router.add_post("/unload", record)
     server = await aiohttp_server(fake)
@@ -245,3 +246,18 @@ async def test_a_text_job_after_a_picture_frees_every_image_program(other):
     live = ImageBackend(lambda: route, other.session)
     await ImageBackends(lambda: [dead, live]).free()  # the unreachable one does not stop the other
     assert ("POST", "/sdapi/v1/unload-checkpoint") in other.calls
+
+
+async def test_the_webui_pages_generate_button_is_queued_but_its_other_calls_are_not(other, monkeypatch):
+    from ratatosk import gateway_image
+    monkeypatch.setattr(gateway_image, "JOIN_GRACE", 0.05)
+    client, _ = await other.door(Route(7860, "image", backend="sdwebui", address=other.address))
+    generate = await client.post("/queue/join", json={"data": ["task(abc123)", "a cat"], "fn_index": 7})
+    assert generate.status == 200 and ("POST", "/queue/join") in other.calls
+    assert [r["path"] for r in other.db.recent()] == ["/queue/join"]  # logged as a picture: it went through the queue
+    other.calls.clear()
+    dropdown = await client.post("/queue/join", json={"data": ["sd/model.safetensors"], "fn_index": 3})
+    assert dropdown.status == 200 and ("POST", "/queue/join") in other.calls
+    junk = await client.post("/queue/join", data=b"not json")
+    assert junk.status == 200
+    assert len(other.db.recent()) == 1  # neither the dropdown nor the junk was treated as a picture
