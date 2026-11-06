@@ -80,6 +80,7 @@ function updateBar() {
 function doorRow(r, i) {
   const image = r.kind === "image", open = openDoors.has(i);
   const label = el("b"), port = el("span", { className: "dim" });
+  const live = JSON.parse(S0).routes.some(x => x.port === r.port && x.kind === r.kind);  // saved, so the service is listening on it
   const url = el("b", { className: "p" });
   const refresh = () => {
     label.textContent = doorTitle(r); port.textContent = "port " + r.port; url.textContent = r.port;
@@ -89,7 +90,7 @@ function doorRow(r, i) {
   const copy = withIcon(ICON.copy, "button", { type: "button", className: "copy", title: "Copy address", ariaLabel: "Copy address" });
   copy.onclick = () => copyText(`http://${location.hostname}:${r.port}`, copy);
   const main = el("tr", { className: "door" + (open ? " open" : "") },
-    el("td", {}, chev), el("td", {}, label, " ", port), el("td", { className: "st-ok", textContent: "listening" }),
+    el("td", {}, chev), el("td", {}, label, " ", port), el("td", { className: live ? "st-ok" : "st-new", textContent: live ? "listening" : "not saved yet", title: live ? "" : "Press Save at the bottom to open this door" }),
     el("td", {}, el("span", { className: "addr" }, el("code", {}, `http://${location.hostname}:`, url), copy)),
     el("td", { className: "act", id: "act-" + r.port }));
   refresh();
