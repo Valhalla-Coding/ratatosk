@@ -6,6 +6,7 @@ from ratatosk.db import Db
 from ratatosk.gateway_llm import AppContext
 from ratatosk.gpuqueue import GpuQueue
 from ratatosk.scheduler import Scheduler
+from ratatosk.updates import Updates
 from ratatosk.settings import Settings, load_settings
 from ratatosk.web import make_ui_app, parse_gpu
 
@@ -36,7 +37,7 @@ async def rig(tmp_path, aiohttp_client):
     queue.start()
     engine, comfy = FakeEngine(), FakeComfy()
     ctx = AppContext(settings, Scheduler(settings, queue, engine, comfy), engine, Db(tmp_path / "r.db"), lambda: [],
-                     {8188: FakeBackend(settings.routes[2])})
+                     {8188: FakeBackend(settings.routes[2])}, Updates(settings, None, "abc1234 2026-11-06"))
     path = tmp_path / "settings.json"
 
     class Rig:
@@ -51,7 +52,7 @@ async def rig(tmp_path, aiohttp_client):
 
 async def test_status_shape(rig):
     data = await (await rig.client.get("/api/status")).json()
-    assert set(data) == {"build", "queue", "engine", "images", "gpu", "recent", "doors"}
+    assert set(data) == {"build", "queue", "engine", "images", "gpu", "recent", "doors", "update"}
     assert isinstance(data["build"], str) and data["build"]
     assert data["doors"]["11434"].items() >= {"today": 0, "last_seen": None, "busy": False}.items()
     assert data["doors"]["11434"]["name"] in {"General text", "Roleplay", "ComfyUI images"}
@@ -176,3 +177,10 @@ def test_build_id_is_a_short_commit_and_date_or_dev():
     from ratatosk.build import build_id
     import re
     assert re.fullmatch(r"[0-9a-f]{7,} \d{4}-\d\d-\d\d|dev", build_id())
+
+
+async def test_update_settings_are_validated_and_the_check_endpoint_answers(rig):
+    assert (await rig.client.put("/api/settings", json={"update_repo": "not a repo"})).status == 400
+    assert (await rig.client.put("/api/settings", json={"update_check": "yes"})).status == 400
+    assert (await rig.client.put("/api/settings", json={"update_repo": "me/mine", "update_check": False})).status == 200
+    assert await (await rig.client.get("/api/update")).json() == {}

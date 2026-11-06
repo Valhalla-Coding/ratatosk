@@ -129,7 +129,7 @@
   </section>
   <section id="settings">
     <div class="sgrid">
-      <nav class="toc" aria-label="Settings sections"><a href="#s-doors">Doors</a><a href="#s-priority">Priority</a><a href="#s-models">Models</a><a href="#s-gpu">GPU and memory</a><a href="#s-history">History</a><a href="#s-advanced">Advanced</a></nav>
+      <nav class="toc" aria-label="Settings sections"><a href="#s-doors">Doors</a><a href="#s-priority">Priority</a><a href="#s-models">Models</a><a href="#s-gpu">GPU and memory</a><a href="#s-history">History</a><a href="#s-updates">Updates</a><a href="#s-advanced">Advanced</a></nav>
       <div>
         <div class="card" id="s-doors"><h2>Doors</h2><p class="lead">Each door is a port other programs connect to. Give clients the address on its line. Open a door for its port, purpose and limits.</p>
           <div class="scroll"><table class="doors"><thead><tr><th></th><th>Door</th><th>Status</th><th>Address for clients</th><th>Activity</th></tr></thead><tbody id="doors-body"></tbody></table></div>
@@ -153,6 +153,7 @@
           <details><summary>Advanced: threads, context reserve, picture size</summary><div id="gpu-adv"></div></details></div>
         <div class="card" id="s-history"><h2>History</h2><p class="lead">What the Home tab remembers.</p><div id="hist-fields"></div>
           <p><button type="button" class="small" id="clear-btn">Clear all stored text now</button> <span class="dim" id="clear-msg"></span></p></div>
+        <div class="card" id="s-updates"><h2>Updates</h2><p class="lead">Ratatosk can look on GitHub for commits this copy does not have yet. It only tells you; it never installs anything.</p><div id="upd-fields"></div><div id="upd-box"></div></div>
         <div class="card" id="s-advanced"><h2>Advanced</h2>
           <details><summary>Addresses and folders (leave alone unless you moved something)</summary><div id="adv-fields"></div></details>
           <details><summary>Edit the raw settings</summary><p class="dim small">For anything not shown above, for example request_defaults. Apply puts it on the page; Save writes it.</p>
@@ -319,6 +320,7 @@ async function refresh() {
   try {
     const d = await (await fetch("/api/status")).json();
     $("build").textContent = d.build ? "build " + d.build : "";
+    $("build").append(d.update?.state === "available" ? el("a", { href: "#", textContent: " · update available", onclick: e => { e.preventDefault(); show("settings"); location.hash = "s-updates"; } }) : "");
     doorNames = Object.fromEntries(Object.entries(d.doors || {}).map(([port, v]) => [port, v.name]));
     drawGpu(d); drawEngine(d); drawQueue(d);
     setRecent(d.recent); tickTimes();

@@ -11,6 +11,7 @@ from ratatosk.build import build_id
 from ratatosk.imagebackend import parse_call
 from ratatosk import modelstore
 from ratatosk.gateway_llm import AppContext
+from ratatosk.updates import REPO_PATTERN
 from ratatosk.settings import IMAGE_BACKENDS, Settings, save_settings, settings_from_dict
 
 INT_FIELDS = ("ui_port", "engine_port", "max_tokens_cap", "max_tokens_cap_plain", "idle_minutes", "reserve_gb", "image_wait_seconds", "threads",
@@ -124,8 +125,11 @@ def validate_settings(data) -> None:
     for key in PORT_FIELDS:
         if key in data and not _is_port(data[key]):
             raise ValueError(f"{key} must be a port number from 1 to 65535")
-    if "mmproj_on_gpu" in data and not isinstance(data["mmproj_on_gpu"], bool):
-        raise ValueError("mmproj_on_gpu must be true or false")
+    for key in ("mmproj_on_gpu", "update_check"):
+        if key in data and not isinstance(data[key], bool):
+            raise ValueError(f"{key} must be true or false")
+    if "update_repo" in data and not (isinstance(data["update_repo"], str) and (data["update_repo"] == "" or REPO_PATTERN.match(data["update_repo"]))):
+        raise ValueError("update_repo must look like owner/name")
     if "request_defaults" in data and not (isinstance(data["request_defaults"], dict) and all(
             isinstance(k, str) and isinstance(v, dict) for k, v in data["request_defaults"].items())):
         raise ValueError("request_defaults must map a model name to an object of request fields")
@@ -194,6 +198,7 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
             "gpu": await gpu_reader(),
             "recent": ctx.db.recent(20),
             "doors": self_doors(),
+            "update": ctx.updates.result if ctx.updates else None,
         })
 
     def engine_info(loaded):
@@ -209,6 +214,12 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
                               "today": activity.get(str(r.port), {}).get("today", 0),
                               "last_seen": activity.get(str(r.port), {}).get("last_seen"), "busy": busy == r.port}
                 for r in ctx.settings.routes}
+
+    async def update_state(_):
+        return web.json_response(ctx.updates.result or {})
+
+    async def update_check(_):
+        return web.json_response(await ctx.updates.check())
 
     async def clients(_):
         return web.json_response(ctx.db.recent_clients())
@@ -245,6 +256,8 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_get("/api/status", status)
     app.router.add_get(r"/api/requests/{id:\d+}", request_detail)
     app.router.add_get("/api/clients", clients)
+    app.router.add_get("/api/update", update_state)
+    app.router.add_post("/api/update/check", update_check)
     app.router.add_post("/api/history/clear-text", clear_text)
     app.router.add_static("/static/", Path(__file__).parent / "static")
     app.router.add_get("/api/settings", get_settings)

@@ -28,6 +28,7 @@ class AppContext:
     db: Db
     models_provider: Callable[[], list[Model]]
     backends: dict = field(default_factory=dict)  # image door port -> ImageBackend
+    updates: object = None  # an updates.Updates, when the service runs
 
 
 PICTURE_TYPES = ("image_url", "input_image", "image")  # OpenAI chat, OpenAI Responses, Anthropic

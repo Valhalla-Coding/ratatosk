@@ -65,3 +65,7 @@ A program has to be able to **unload its model**. Ratatosk frees the GPU for tex
 | Custom | the paths you list | the call you give, like `POST /unload` | none (the door is free once the picture call returns) |
 
 A custom door is refused unless it names an unload call. Everything else a program serves (its web page, model lists, uploads) passes straight through.
+
+## Updates
+
+Settings has an Updates section. Once a day (and whenever you press Check now) Ratatosk asks GitHub whether the `main` branch has commits your copy does not, using the commit id shown next to the name in the header. If so, the header says "update available" and Settings shows how many commits and the newest one. It never downloads or installs anything. Switch the daily check off, or point it at a fork, in the same section. The only thing sent is the request to `api.github.com`.

@@ -358,7 +358,34 @@ function textField(label, key, hint) {
   return el("div", { className: "frow" }, el("div", { className: "what" }, el("b", { textContent: label }), hint ? el("span", { className: "dim", textContent: hint }) : null), input);
 }
 
+function checkField(label, key, hint) {
+  const box = el("input", { type: "checkbox", checked: !!S[key], ariaLabel: label });
+  box.onchange = () => { S[key] = box.checked; updateBar(); };
+  return el("div", { className: "frow" }, el("div", { className: "what" }, el("b", { textContent: label }), hint ? el("span", { className: "dim", textContent: hint }) : null), box);
+}
+
+let upd = {};
+function drawUpdates() {
+  const saved = JSON.parse(S0).update_repo, box = document.getElementById("upd-box");
+  const check = el("button", { type: "button", className: "small", textContent: "Check now", disabled: S.update_repo !== saved || !saved,
+    title: S.update_repo !== saved ? "Save the new repository first" : "" });
+  check.onclick = async () => {
+    check.disabled = true; check.textContent = "Checking…";
+    const res = await fetch("/api/update/check", { method: "POST" }); upd = res.ok ? await res.json() : { state: "error", message: "The check failed." };
+    drawUpdates();
+  };
+  const l = upd.latest;
+  box.replaceChildren(
+    el("p", { className: upd.state === "available" ? "good" : upd.state === "error" ? "err" : "" }, upd.message || "Not checked yet since the service started."),
+    ...(l ? [el("p", { className: "dim" }, "Newest: ", el("a", { href: l.url, target: "_blank", rel: "noopener", textContent: l.sha }), " " + l.date + " · " + l.title)] : []),
+    el("p", { className: "dim" }, "This copy: build " + (upd.build || document.getElementById("build").textContent.replace(/^build /, "")) + (upd.checked ? " · checked " + ago(upd.checked) : ""), " "), check);
+}
+
 function drawFields() {
+  document.getElementById("upd-fields").replaceChildren(
+    checkField("Look for updates once a day", "update_check", "Asks GitHub only; nothing about your setup is sent."),
+    textField("GitHub repository", "update_repo", "Written owner/name."));
+  drawUpdates();
   document.getElementById("gpu-fields").replaceChildren(
     numField("Unload the model when idle for", "idle_minutes", "minutes", "Frees the GPU for images."),
     numField("Tell an image app \"GPU busy\" after waiting", "image_wait_seconds", "seconds"));
@@ -399,6 +426,7 @@ function drawAll() { drawDoors(); drawPriority(); drawModels(); drawFields(); up
 
 async function loadSettings() {
   S = await (await fetch("/api/settings")).json(); S0 = JSON.stringify(S);
+  upd = await (await fetch("/api/update")).json();
   await loadModels(); drawAll(); pollDownloads();
   if (window.tocSync) tocSync();  // the sections just got their real heights
 }

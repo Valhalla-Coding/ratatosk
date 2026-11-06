@@ -61,6 +61,8 @@ class Settings:
     reply_reserve: int = 2048  # context kept free for a reply when sizing the engine; a 32k context halves the text speed here
     mmproj_on_gpu: bool = False  # on the 8 GB GPU the projector costs half the text speed; on the CPU a picture takes longer
     request_defaults: dict = field(default_factory=dict)  # model name or id -> request fields to add when the client left them out
+    update_check: bool = True  # look for new commits on GitHub once a day; the Check now button works either way
+    update_repo: str = "Valhalla-Coding/ratatosk"  # owner/name
     priority: list | None = None  # ordered lines, first goes first; None means default_priority(routes), [] means no lines
 
     def rules(self) -> list[dict]:
