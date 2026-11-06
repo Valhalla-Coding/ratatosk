@@ -80,6 +80,7 @@ async def test_settings_put_persists_and_rejects_bad_input(rig):
 
 @pytest.mark.parametrize("change", [
     {"routes": [{"port": 11434, "kind": "llm"}, {"port": 11434, "kind": "image", "backend": "comfyui", "address": "http://x"}]},  # the same port twice
+    {"routes": [{"port": 9000, "kind": "image", "backend": "sdwebui", "address": "http://127.0.0.1:9000"}]},  # a door that would proxy to itself
     {"routes": [{"port": 9000, "kind": "image", "backend": "bogus", "address": "http://x"}]},  # a program Ratatosk does not know
     {"routes": [{"port": 9000, "kind": "image", "backend": "comfyui", "address": "x"}]},  # no usable address
     {"routes": [{"port": 9000, "kind": "image", "backend": "custom", "address": "http://x", "job_paths": ["/make"]}]},  # nothing to free its memory with
@@ -184,3 +185,26 @@ async def test_update_settings_are_validated_and_the_check_endpoint_answers(rig)
     assert (await rig.client.put("/api/settings", json={"update_check": "yes"})).status == 400
     assert (await rig.client.put("/api/settings", json={"update_repo": "me/mine", "update_check": False})).status == 200
     assert await (await rig.client.get("/api/update")).json() == {}
+
+
+async def test_the_connection_test_says_what_is_wrong(rig, aiohttp_server):
+    from aiohttp import web
+    fake = web.Application()
+    async def progress(request):
+        return web.json_response({"state": {"job_count": 0}})
+
+    fake.router.add_get("/sdapi/v1/progress", progress)
+    server = await aiohttp_server(fake)
+    address = str(server.make_url("")).rstrip("/")
+    door = {"port": 9100, "kind": "image", "backend": "sdwebui", "address": address}
+
+    async def test(**change):
+        return await (await rig.client.post("/api/doors/test", json={**door, **change})).json()
+
+    assert (await test())["ok"] is True
+    no_api = await test(address=address, backend="comfyui")  # ComfyUI's /queue is missing on this fake
+    assert no_api["ok"] is False and "404" in no_api["message"]
+    sd_404 = await test(address=address + "/nothing")
+    assert sd_404["ok"] is False and "--api" in sd_404["message"]
+    assert "Nothing answered" in (await test(address="http://127.0.0.1:1"))["message"]
+    assert (await test(backend="bogus"))["ok"] is False

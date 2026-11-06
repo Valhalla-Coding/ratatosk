@@ -64,6 +64,8 @@ A program has to be able to **unload its model**. Ratatosk frees the GPU for tex
 | Stable Diffusion WebUI (AUTOMATIC1111; Forge is untested) | `POST /sdapi/v1/txt2img`, `/img2img` | `POST /sdapi/v1/unload-checkpoint` | `/sdapi/v1/progress` |
 | Custom | the paths you list | the call you give, like `POST /unload` | none (the door is free once the picture call returns) |
 
+Start Stable Diffusion WebUI with `--api`, or it has no `/sdapi` calls for Ratatosk to use. Each door in Settings has a Test connection button that checks the program answers the way its kind needs (nothing is unloaded by the test). A door's own port must differ from its program's.
+
 A custom door is refused unless it names an unload call. Everything else a program serves (its web page, model lists, uploads) passes straight through.
 
 ## Updates

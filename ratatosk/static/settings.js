@@ -9,7 +9,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clone = o => JSON.parse(JSON.stringify(o));
 const PURPOSES = [["General text (apps, tools)", "llm", "plain"], ["Roleplay: goes first, short replies", "llm", "rp"], ["Images (a program that draws pictures)", "image", "plain"]];
 // Each image program can free the GPU memory it holds; that is what lets text and pictures share one card.
-const BACKENDS = { comfyui: ["ComfyUI", 8188], sdwebui: ["Stable Diffusion WebUI", 7860], custom: ["Custom", null] };
+const BACKENDS = { comfyui: ["ComfyUI", 8188, "http://127.0.0.1:8189"], sdwebui: ["Stable Diffusion WebUI", 7860, "http://127.0.0.1:7860"], custom: ["Custom", null, ""] };
+const isDefaultAddress = a => !a || Object.values(BACKENDS).some(b => b[2] === a);
 const purposeOf = r => r.kind === "image" ? 2 : r.profile === "rp" ? 1 : 0;
 const doorTitle = r => r.name || (r.kind === "image" ? (BACKENDS[r.backend]?.[0] ?? "Image") + " images" : r.profile === "rp" ? "Roleplay" : "General text");
 const SERVICE = new Set(["ui_port", "data_dir"]), ENGINE = new Set(["threads", "engine_dir", "engine_port"]);
@@ -78,18 +79,17 @@ function updateBar() {
 // ---------- doors
 function doorRow(r, i) {
   const image = r.kind === "image", open = openDoors.has(i);
-  const label = el("b"), port = el("span", { className: "dim" }), chip = el("span", { className: "warnchip", textContent: "not the usual port", hidden: true });
+  const label = el("b"), port = el("span", { className: "dim" });
   const url = el("b", { className: "p" });
   const refresh = () => {
     label.textContent = doorTitle(r); port.textContent = "port " + r.port; url.textContent = r.port;
-    chip.hidden = !(r.kind === "image" && BACKENDS[r.backend]?.[1] && r.port !== BACKENDS[r.backend][1]);
   };
   const chev = withIcon(ICON.chev, "button", { type: "button", className: "chev", ariaLabel: "Show settings for this door", onclick: () => { open ? openDoors.delete(i) : openDoors.add(i); drawDoors(); } });
   chev.setAttribute("aria-expanded", String(open));
   const copy = withIcon(ICON.copy, "button", { type: "button", className: "copy", title: "Copy address", ariaLabel: "Copy address" });
   copy.onclick = () => copyText(`http://${location.hostname}:${r.port}`, copy);
   const main = el("tr", { className: "door" + (open ? " open" : "") },
-    el("td", {}, chev), el("td", {}, label, " ", port, " ", chip), el("td", { className: "st-ok", textContent: "listening" }),
+    el("td", {}, chev), el("td", {}, label, " ", port), el("td", { className: "st-ok", textContent: "listening" }),
     el("td", {}, el("span", { className: "addr" }, el("code", {}, `http://${location.hostname}:`, url), copy)),
     el("td", { className: "act", id: "act-" + r.port }));
   refresh();
@@ -137,7 +137,7 @@ function doorRow(r, i) {
     return el("label", {}, el("span", { textContent: label }), input);
   };
   const program = el("select", { ariaLabel: "Program" }, Object.entries(BACKENDS).map(([key, b]) => new Option(b[0], key, false, key === r.backend)));
-  program.onchange = () => { r.backend = program.value; if (r.backend !== "custom") { r.job_paths = []; r.unload = ""; } refresh(); drawDoors(); updateBar(); };
+  program.onchange = () => { r.backend = program.value; if (isDefaultAddress(r.address)) r.address = BACKENDS[r.backend][2]; if (r.backend !== "custom") { r.job_paths = []; r.unload = ""; } refresh(); drawDoors(); updateBar(); };
   const usual = BACKENDS[r.backend]?.[1];
   const imageFields = !image ? [] : [
     el("label", {}, el("span", { textContent: "Program" }), program),
@@ -145,7 +145,8 @@ function doorRow(r, i) {
     r.backend === "custom" ? field("unload", "Call that frees its memory", { placeholder: "POST /unload" }) : null,
     r.backend === "custom" ? el("label", {}, el("span", { textContent: "Calls that make a picture" }),
       Object.assign(el("input", { type: "text", value: (r.job_paths || []).join(", "), placeholder: "/generate, /edit" }), { oninput(e) { r.job_paths = e.target.value.split(",").map(x => x.trim()).filter(Boolean); updateBar(); } })) : null,
-    el("p", { className: "note comfynote", textContent: (usual ? "Apps expect " + BACKENDS[r.backend][0] + " on " + usual + ". " : "") + "The program itself must listen somewhere else (the address above), so this door can queue its pictures and free its memory when text needs the GPU." })];
+    el("p", { className: "note dim", textContent: (usual ? "Apps made for " + BACKENDS[r.backend][0] + " look for it on port " + usual + ", so that is the port to give this door if they should find it. " : "") + "The program itself has to run on another port, the address above." + (r.backend === "sdwebui" ? " Start it with --api, or Ratatosk cannot unload it." : "") }),
+    testRow(r)];
   const panel = el("div", { className: "panel" },
     el("label", {}, el("span", { textContent: "Name" }), nameIn),
     el("label", {}, el("span", { textContent: "Port" }), portIn),
@@ -155,6 +156,17 @@ function doorRow(r, i) {
     image ? null : feats,
     remove);
   return [main, el("tr", { className: "detail" }, el("td"), el("td", { colSpan: 4 }, panel))];
+}
+
+function testRow(r) {
+  const out = el("span", { className: "dim" }), btn = el("button", { type: "button", className: "small", textContent: "Test connection" });
+  btn.onclick = async () => {
+    out.className = "dim"; out.textContent = "Testing…";
+    const res = await fetch("/api/doors/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) });
+    const d = res.ok ? await res.json() : { ok: false, message: "The test failed." };
+    out.className = d.ok ? "good" : "err"; out.textContent = d.message;
+  };
+  return el("p", {}, btn, " ", out);
 }
 
 function drawDoors() {

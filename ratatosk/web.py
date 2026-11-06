@@ -1,14 +1,16 @@
 import asyncio
 import ipaddress
 import re
+from urllib.parse import urlparse
 from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Awaitable, Callable
 
+import aiohttp
 from aiohttp import web
 
 from ratatosk.build import build_id
-from ratatosk.imagebackend import parse_call
+from ratatosk.imagebackend import ImageBackend, parse_call
 from ratatosk import modelstore
 from ratatosk.gateway_llm import AppContext
 from ratatosk.updates import REPO_PATTERN
@@ -170,6 +172,11 @@ def validate_ports(effective: dict) -> None:
     duplicates = sorted({p for p in ports if ports.count(p) > 1})
     if duplicates:
         raise ValueError(f"each port can be used once (routes, the UI and the engine); repeated: {duplicates}")
+    for r in routes:  # a door pointing at its own port (or the UI's) would proxy to itself
+        if r.get("kind") == "image":
+            where = urlparse(r.get("address") or "")
+            if where.hostname in ("127.0.0.1", "localhost", "::1", "0.0.0.0") and where.port in ports:
+                raise ValueError(f"the image program at {r['address']} would be one of Ratatosk's own ports; run it on another port")
     door_ports = {r["port"] for r in routes}
     for line in effective.get("priority") or []:
         if "door" in line and line["door"] not in door_ports:
@@ -221,6 +228,31 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     async def update_check(_):
         return web.json_response(await ctx.updates.check())
 
+    async def test_image_door(request: web.Request):
+        """Is the program there, and does it answer the way its kind needs? Nothing is unloaded or started."""
+        try:
+            route = await request.json()
+            if not (isinstance(route, dict) and route.get("kind") == "image"):
+                raise ValueError("the body must be an image door")
+            _validate_image_route(route)
+        except ValueError as exc:
+            return web.json_response({"ok": False, "message": str(exc)})
+        door = settings_from_dict({"routes": [route]}).routes[0]
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
+            backend = ImageBackend(lambda: door, session)
+            try:
+                if door.backend == "custom":
+                    async with session.get(door.address) as resp:
+                        resp.raise_for_status()
+                else:
+                    await backend.pending()
+            except aiohttp.ClientResponseError as exc:
+                hint = " Start it with --api." if door.backend == "sdwebui" and exc.status == 404 else ""
+                return web.json_response({"ok": False, "message": f"It answers, but {exc.request_info.url.path} gave {exc.status}.{hint}"})
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                return web.json_response({"ok": False, "message": f"Nothing answered at {door.address}."})
+        return web.json_response({"ok": True, "message": "Reachable. Unloading is not tried here, so nothing is disturbed."})
+
     async def clients(_):
         return web.json_response(ctx.db.recent_clients())
 
@@ -256,6 +288,7 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_get("/api/status", status)
     app.router.add_get(r"/api/requests/{id:\d+}", request_detail)
     app.router.add_get("/api/clients", clients)
+    app.router.add_post("/api/doors/test", test_image_door)
     app.router.add_get("/api/update", update_state)
     app.router.add_post("/api/update/check", update_check)
     app.router.add_post("/api/history/clear-text", clear_text)
