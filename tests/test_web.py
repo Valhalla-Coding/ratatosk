@@ -97,7 +97,7 @@ async def test_request_detail_endpoint(rig):
 
 async def test_index_has_both_tabs(rig):
     text = await (await rig.client.get("/")).text()
-    assert "Now" in text and "Settings" in text
+    assert "Home" in text and "Settings" in text
 
 
 def test_parse_gpu():
