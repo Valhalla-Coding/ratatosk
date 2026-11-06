@@ -45,3 +45,13 @@ def test_drop_lines_outrank_every_normal_line_and_preempt():
 def test_a_bad_address_from_the_server_never_matches_or_crashes():
     assert rank_for([{"client": "192.168.1.5"}], PLAIN, None, "").priority == 1
     assert rank_for([{"client": "192.168.1.5"}], PLAIN, "garbage", "").priority == 1
+
+
+def test_the_rank_names_the_client_by_address_and_program_for_the_queue():
+    from ratatosk.priority import rank_request
+    from ratatosk.settings import Settings
+    s = Settings()
+    assert rank_request(s, RP, "192.168.1.12", "node-fetch/3.1 (+https://x)").who == "192.168.1.12 · node-fetch"
+    assert rank_request(s, RP, "192.168.1.12", "").who == "192.168.1.12"
+    s.priority = [{"door": 11435}]
+    assert rank_request(s, RP, "10.0.0.1", "curl/8").who == "10.0.0.1 · curl"

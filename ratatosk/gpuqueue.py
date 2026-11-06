@@ -1,6 +1,7 @@
 import asyncio
 import heapq
 import itertools
+import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
@@ -16,6 +17,7 @@ class Job:
     preempt: bool = False  # cancel the running job if it ranks lower than this one
     owner: str = ""  # who is asking; named in the error the cancelled job's caller gets
     door: int | None = None  # the port it came in on, for the "busy" light in the UI
+    who: str = ""  # "address · program" of the client, shown in the queue
     on_preempt: Callable[[], Awaitable[None]] | None = None  # cleanup if THIS job is cancelled by another (e.g. tell ComfyUI to stop)
 
 
@@ -34,6 +36,8 @@ class _Entry:
     task: asyncio.Task | None = None
     dead: bool = False  # cancelled by its caller or preempted
     preempted: bool = False
+    submitted: float = 0.0  # monotonic seconds; the queue shows how long a job has waited
+    started: float = 0.0
 
 
 class GpuQueue:
@@ -55,7 +59,7 @@ class GpuQueue:
             await asyncio.gather(self._runner, return_exceptions=True)
 
     async def submit(self, job: Job) -> Any:
-        entry = _Entry(job, asyncio.get_running_loop().create_future())
+        entry = _Entry(job, asyncio.get_running_loop().create_future(), submitted=time.monotonic())
         heapq.heappush(self._heap, (job.priority, next(self._seq), entry))
         self._wake.set()
         running = self._running
@@ -73,8 +77,12 @@ class GpuQueue:
         return self._running.job.door if self._running else None
 
     def snapshot(self) -> dict:
-        pending = [e.job.name for _, _, e in sorted(self._heap) if not e.dead]
-        return {"running": self._running.job.name if self._running else None, "pending": pending}
+        now = time.monotonic()
+        waiting = [e for _, _, e in sorted(self._heap) if not e.dead]
+        run = self._running
+        job = lambda e, state, since: {"name": e.job.name, "state": state, "door": e.job.door, "who": e.job.who, "seconds": round(now - since, 1)}
+        jobs = ([job(run, "running", run.started)] if run else []) + [job(e, "waiting", e.submitted) for e in waiting]
+        return {"running": run.job.name if run else None, "pending": [e.job.name for e in waiting], "jobs": jobs}
 
     @staticmethod
     def _kill(entry: _Entry, reason: Preempted | None = None) -> None:
@@ -102,6 +110,7 @@ class GpuQueue:
                 await self._wake.wait()
                 continue
             self._running = entry
+            entry.started = time.monotonic()
             try:
                 await self._execute(entry)
             finally:

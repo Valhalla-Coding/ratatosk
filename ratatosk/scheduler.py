@@ -64,7 +64,7 @@ class Scheduler:
             finally:
                 self._last_activity = self.clock()
 
-        return await self.queue.submit(Job(f"llm:{model.id}", rank.priority, run, preempt=rank.preempt, owner=rank.label, door=rank.door))
+        return await self.queue.submit(Job(f"llm:{model.id}", rank.priority, run, preempt=rank.preempt, owner=rank.label, door=rank.door, who=rank.who))
 
     async def run_image(self, handler: Callable[[], Awaitable[Any]], rank: "Rank | int" = P_IMAGE) -> Any:
         rank = _as_rank(rank)
@@ -86,7 +86,7 @@ class Scheduler:
                 await asyncio.sleep(self.poll_seconds)
             self._last_activity = self.clock()
 
-        job = Job("image", rank.priority, run, after, preempt=rank.preempt, owner=rank.label, door=rank.door, on_preempt=lambda: self.comfy.interrupt())
+        job = Job("image", rank.priority, run, after, preempt=rank.preempt, owner=rank.label, door=rank.door, who=rank.who, on_preempt=lambda: self.comfy.interrupt())
         task = asyncio.ensure_future(self.queue.submit(job))
         try:
             try:
@@ -107,7 +107,8 @@ class Scheduler:
 
         The stop runs as an ordinary P_LLM job, not a preemptible P_TUNE one: a chat that arrives while the
         engine is shutting down must wait for the shutdown to finish, not cut it off half way."""
-        quiet = self.queue.snapshot() == {"running": None, "pending": []}
+        snap = self.queue.snapshot()
+        quiet = snap["running"] is None and not snap["pending"]
         if self.engine.pid is None or not quiet or not self._idle_long_enough():
             return
 

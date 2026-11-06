@@ -131,10 +131,22 @@ async def test_snapshot_shape(q):
     a = asyncio.create_task(q.submit(Job("late", P_IMAGE, recorder([], 1))))
     b = asyncio.create_task(q.submit(Job("early", P_RP, recorder([], 1))))
     await asyncio.sleep(0.01)
-    assert q.snapshot() == {"running": "block", "pending": ["early", "late"]}
+    snap = q.snapshot()
+    assert snap["running"] == "block" and snap["pending"] == ["early", "late"]
+    assert [(j["name"], j["state"]) for j in snap["jobs"]] == [("block", "running"), ("early", "waiting"), ("late", "waiting")]
+    assert all(isinstance(j["seconds"], float) and j["seconds"] >= 0 for j in snap["jobs"])  # how long it has run or waited
     gate.set()
     await asyncio.gather(blocker, a, b)
-    assert q.snapshot() == {"running": None, "pending": []}
+    assert q.snapshot() == {"running": None, "pending": [], "jobs": []}
+
+
+async def test_snapshot_names_the_client_and_door(q):
+    gate = asyncio.Event()
+    job = asyncio.create_task(q.submit(Job("llm:m", P_RP, gate.wait, door=11435, who="192.168.1.12 · node-fetch")))
+    await asyncio.sleep(0.01)
+    assert q.snapshot()["jobs"][0] | {"seconds": 0} == {"name": "llm:m", "state": "running", "door": 11435, "who": "192.168.1.12 · node-fetch", "seconds": 0}
+    gate.set()
+    await job
 
 
 async def test_preempt_job_cancels_the_running_job_and_its_caller_learns_who(q):

@@ -7,6 +7,7 @@ from typing import Awaitable, Callable
 
 from aiohttp import web
 
+from ratatosk.build import build_id
 from ratatosk.comfy import Comfy
 from ratatosk import modelstore
 from ratatosk.gateway_llm import AppContext
@@ -165,17 +166,26 @@ def make_ui_app(ctx: AppContext, comfy: Comfy, settings_path: Path,
         except Exception:  # ComfyUI down or restarting
             pending = None
         return web.json_response({
+            "build": build_id(),
             "queue": ctx.scheduler.queue.snapshot(),
-            "engine": {"model": Path(loaded[0]).name, "ctx": loaded[1]} if loaded else None,
+            "engine": engine_info(loaded) if loaded else None,
             "comfy_pending": pending,
             "gpu": await gpu_reader(),
             "recent": ctx.db.recent(20),
             "doors": self_doors(),
         })
 
+    def engine_info(loaded):
+        name = Path(loaded[0]).name
+        caps = next((m.capabilities for m in ctx.models_provider() if m.path.name == name), {})
+        sched = ctx.scheduler
+        idle_in = max(0, round(ctx.settings.idle_minutes * 60 - (sched.clock() - sched._last_activity)))
+        return {"model": name, "ctx": loaded[1], "capabilities": caps, "idle_unload_in": idle_in}
+
     def self_doors():
         activity, busy = ctx.db.door_activity(), ctx.scheduler.queue.running_door()
-        return {str(r.port): {"today": activity.get(str(r.port), {}).get("today", 0),
+        return {str(r.port): {"name": "ComfyUI images" if r.kind == "comfy" else "Roleplay" if r.profile == "rp" else "General text",
+                              "today": activity.get(str(r.port), {}).get("today", 0),
                               "last_seen": activity.get(str(r.port), {}).get("last_seen"), "busy": busy == r.port}
                 for r in ctx.settings.routes}
 

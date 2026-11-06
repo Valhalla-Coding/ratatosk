@@ -90,21 +90,41 @@
   .savebar { position:fixed; left:0; right:0; bottom:0; background:#101216; border-top:1px solid var(--line); padding:.7rem 1rem; display:flex; gap:.8rem; align-items:center; justify-content:center; flex-wrap:wrap; z-index:10; }
   .savebar[hidden] { display:none; } .savebar .n { background:var(--accent); color:#1b1306; border-radius:99px; padding:.05rem .55rem; font-weight:600; font-size:.85rem; }
   #msg { margin-left:.8rem; } .ok { color:var(--good); } .err { color:var(--bad); } .dim { color:var(--dim); }
+  .card h2 { display:flex; justify-content:space-between; align-items:center; gap:.5rem; } .card h2 > span { text-transform:none; letter-spacing:0; font-weight:400; }
+  .big-n { font-size:1.6rem; font-weight:600; font-variant-numeric:tabular-nums; margin-bottom:.3rem; } .big-n small { font-size:.9rem; color:var(--dim); font-weight:400; }
+  .seg { display:flex; height:16px; border-radius:8px; overflow:hidden; background:var(--line); gap:2px; } .seg i { display:block; height:100%; min-width:3px; transition:width .4s; }
+  .legend { display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; margin-top:.6rem; font-size:.85rem; } .legend span { display:inline-flex; align-items:center; gap:.4rem; } .legend i { width:.65rem; height:.65rem; border-radius:3px; display:inline-block; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1rem; } .two .card { margin:0; } @media (max-width:760px) { .two { grid-template-columns:1fr; } }
+  .job { display:flex; align-items:center; gap:.6rem; padding:.45rem .6rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); margin-top:.35rem; } .job:first-child { margin-top:0; }
+  .job .what { flex:1; min-width:0; overflow-wrap:anywhere; } .job.run { border-color:rgba(92,192,138,.5); } .job small { color:var(--dim); }
+  .num { display:inline-flex; flex:none; width:1.4rem; height:1.4rem; border-radius:50%; align-items:center; justify-content:center; background:var(--line); font-size:.75rem; color:var(--dim); }
+  .filters button { font:inherit; font-size:.8rem; background:var(--bg); color:var(--dim); border:1px solid var(--line); border-radius:99px; padding:.1rem .7rem; cursor:pointer; } .filters button.on { color:var(--text); border-color:var(--accent); }
+  .pill { font-size:.75rem; padding:.05rem .55rem; border-radius:99px; border:1px solid; white-space:nowrap; }
+  .pill.ok { color:var(--good); border-color:rgba(92,192,138,.4); } .pill.err { color:var(--bad); border-color:rgba(224,100,92,.4); } .pill.drop { color:var(--bad); border-color:var(--bad); background:rgba(224,100,92,.1); } .pill.wait { color:var(--dim); border-color:var(--line); }
+  td .who { display:block; font-size:.78rem; color:var(--dim); } td.n, th.n { text-align:right; }
+  .dot { display:inline-block; width:.55rem; height:.55rem; border-radius:50%; background:var(--line); margin-right:.45rem; } .dot.busy { background:var(--good); animation:pl 1.4s ease-in-out infinite; }
+  .brand { color:var(--dim); font-size:.75rem; font-weight:400; margin-left:.2rem; }
+  @media (max-width:760px) { .hide-m, .brand { display:none; } }
 </style>
 </head>
 <body>
 <header>
-  <h1><img src="/static/ratatosk-mark.svg" width="30" height="30" alt="">Ratatosk</h1>
+  <h1><img src="/static/ratatosk-mark.svg" width="30" height="30" alt="">Ratatosk<span class="brand" id="build"></span></h1>
   <nav><button id="tab-now" class="on" onclick="show('now')">Now</button><button id="tab-settings" onclick="show('settings')">Settings</button></nav>
 </header>
 <main>
   <section id="now" class="on">
-    <div class="card"><h2>GPU memory</h2><div class="bar"><i id="gpu-bar" style="width:0"></i></div><div id="gpu-text" class="dim"></div>
-      <div id="gpu-who"></div></div>
-    <div class="card"><h2>Ratatosk's engine</h2><div id="engine"></div><div id="engine-note" class="st-error"></div></div>
-    <div class="card"><h2>Queue</h2><div id="queue"></div><div id="comfy" class="dim"></div></div>
-    <div class="card"><h2>Recent requests</h2>
-      <div class="scroll"><table><thead><tr><th><span class="sr">Details</span></th><th>When</th><th>Route</th><th>Model</th><th>Context</th><th>In</th><th>Out</th><th>Seconds</th><th>tok/s</th><th>Status</th></tr></thead><tbody id="recent"></tbody></table></div>
+    <div class="card"><h2>GPU memory</h2>
+      <div class="big-n" id="gpu-big">-</div>
+      <div class="seg" id="gpu-seg" role="img" aria-label="GPU memory by program"></div>
+      <div class="legend" id="gpu-legend"></div>
+      <div id="engine-note" class="st-error"></div></div>
+    <div class="two">
+      <div class="card"><h2>Engine <span id="engine-state"></span></h2><div id="engine"></div></div>
+      <div class="card"><h2>Queue <span id="comfy" class="dim"></span></h2><div id="queue"></div></div>
+    </div>
+    <div class="card"><h2>Recent requests <span class="filters" id="filters" role="group" aria-label="Filter requests"></span></h2>
+      <div class="scroll"><table class="recent"><thead><tr><th><span class="sr">Details</span></th><th>When</th><th>Door</th><th class="hide-m">Model</th><th class="n hide-m">In &rarr; out</th><th class="n hide-m">Speed</th><th>Status</th></tr></thead><tbody id="recent"></tbody></table></div>
       <div class="dim" id="recent-note"></div></div>
   </section>
   <section id="settings">
@@ -156,17 +176,53 @@ const localTime = ts => new Date(ts.replace(" ", "T") + "Z").toLocaleString("sv-
 let recent = [], recentKey = "", keepContent = 50;
 const open = new Set(), details = {};
 
-function drawGpuWho(d) {
-  const who = $("gpu-who"), note = $("engine-note");
-  who.replaceChildren(); note.textContent = "";
-  if (!d.gpu) return;
+const PALETTE = ["var(--accent)", "var(--blue)", "var(--good)", "#b48ead"];
+const secs = n => n < 90 ? Math.round(n) + " s" : Math.floor(n / 60) + " min " + Math.round(n % 60) + " s";
+
+function drawGpu(d) {
+  const seg = $("gpu-seg"), legend = $("gpu-legend"), note = $("engine-note");
+  seg.replaceChildren(); legend.replaceChildren(); note.textContent = "";
+  if (!d.gpu) { $("gpu-big").textContent = "no GPU reading"; return; }
+  const total = d.gpu.total_mb, used = d.gpu.used_mb;
+  $("gpu-big").replaceChildren((used / 1024).toFixed(1) + " ", el("small", { textContent: "of " + (total / 1024).toFixed(1) + " GB in use" }));
   const big = (d.gpu.processes || []).filter(p => p.mb >= 100);
-  const listed = big.reduce((sum, p) => sum + p.mb, 0), other = d.gpu.used_mb - listed;
-  const parts = big.map(p => p.name + " " + p.mb.toLocaleString("sv-SE") + " MB");
-  if (other >= 200) parts.push("other " + other.toLocaleString("sv-SE") + " MB");
-  who.textContent = parts.length ? "In use by: " + parts.join(" · ") : "Nothing is using the GPU.";
+  const parts = big.map((p, n) => [p.name, p.mb, PALETTE[n % PALETTE.length]]);
+  const other = used - big.reduce((sum, p) => sum + p.mb, 0);
+  if (other >= 200) parts.push(["other", other, "var(--dim)"]);
+  for (const [name, mb, color] of parts) {
+    seg.append(el("i", { style: "width:" + (100 * mb / total) + "%;background:" + color, title: name }));
+    legend.append(el("span", {}, el("i", { style: "background:" + color }), name + " " + (mb / 1024).toFixed(1) + " GB"));
+  }
+  legend.append(el("span", { className: "dim" }, el("i", { style: "background:var(--line)" }), "free " + (Math.max(0, total - used) / 1024).toFixed(1) + " GB"));
   const foreign = big.filter(p => p.name === "LM Studio engine").reduce((sum, p) => sum + p.mb, 0);
   if (!d.engine && foreign >= 1000) note.textContent = "LM Studio's engine is holding " + foreign.toLocaleString("sv-SE") + " MB, so a model started here would not fit.";
+}
+
+function drawEngine(d) {
+  const e = d.engine, box = $("engine"), state = $("engine-state");
+  box.replaceChildren(); state.replaceChildren();
+  if (!e) { box.append(el("span", { className: "dim", textContent: "No model loaded. One loads when a request arrives." })); return; }
+  state.append(el("i", { className: "dot busy" }), el("span", { className: "good", textContent: "loaded" }));
+  const caps = [["vision", "Vision"], ["tools", "Tool use"], ["reasoning", "Reasoning"]].filter(([k]) => (e.capabilities || {})[k]);
+  box.append(el("b", { textContent: e.model }),
+    el("div", { className: "dim", textContent: e.ctx.toLocaleString("sv-SE") + " tokens of context \u00b7 unloads after " + Math.max(1, Math.round(e.idle_unload_in / 60)) + " min idle" }),
+    caps.length ? el("div", { className: "caps" }, caps.map(([k, name]) => el("span", { className: "cap " + k, textContent: name }))) : null);
+}
+
+function drawQueue(d) {
+  const box = $("queue"); box.replaceChildren();
+  const jobs = d.queue.jobs || [];
+  if (!jobs.length) box.append(el("span", { className: "dim", textContent: "Nothing running or waiting." }));
+  let waiting = 0;
+  for (const j of jobs) {
+    const door = (d.doors || {})[j.door] ? d.doors[j.door].name : j.name === "image" ? "ComfyUI images" : j.name.replace(/^llm:/, "");
+    const run = j.state === "running";
+    box.append(el("div", { className: "job" + (run ? " run" : "") },
+      run ? el("i", { className: "dot busy", style: "margin:0" }) : el("span", { className: "num", textContent: ++waiting }),
+      el("span", { className: "what" }, el("b", { textContent: door }), " ", el("small", { textContent: j.who })),
+      el("small", { textContent: (run ? "running " : "waiting ") + secs(j.seconds) })));
+  }
+  $("comfy").textContent = d.comfy_pending === null ? "ComfyUI: not reachable" : "ComfyUI: " + d.comfy_pending + (d.comfy_pending === 1 ? " job" : " jobs");
 }
 
 function cell(tr, text, cls) { const c = document.createElement("td"); c.textContent = text; if (cls) c.className = cls; tr.appendChild(c); return c; }
@@ -221,41 +277,56 @@ function detailView(d, r) {
   return wrap;
 }
 
+let filter = "all", doorNames = {};
+const FILTERS = [["all", "All"], ["error", "Errors"], ["dropped", "Dropped"]];
+const kept = r => filter === "all" || (filter === "dropped" ? r.status === "dropped" : r.status === "error" || r.status === "unsupported");
+const STATUS = { ok: ["done", "ok"], error: ["error", "err"], unsupported: ["unsupported", "err"], cancelled: ["cancelled", "wait"] };
+
+function drawFilters() {
+  $("filters").replaceChildren(...FILTERS.map(([key, name]) => el("button", { type: "button", className: filter === key ? "on" : "", textContent: name, onclick: () => { filter = key; drawFilters(); drawRecent(); } })));
+}
+
+function tickTimes() { document.querySelectorAll("td[data-ts]").forEach(c => c.textContent = ago(c.dataset.ts)); }
+
 function drawRecent(focusId) {
   const keep = focusId ?? document.activeElement?.dataset?.reqId;  // a redraw must not lose the keyboard position
   const body = $("recent"); body.replaceChildren();
-  for (const r of recent) {
+  const rows = recent.filter(kept);
+  for (const r of rows) {
     const isOpen = open.has(r.id), tr = document.createElement("tr"), first = document.createElement("td"), btn = document.createElement("button");
     tr.className = "req"; tr.onclick = () => toggle(r.id);
     btn.className = "chev"; btn.dataset.reqId = r.id; btn.setAttribute("aria-expanded", String(isOpen)); btn.setAttribute("aria-controls", "detail-" + r.id);
     btn.setAttribute("aria-label", (isOpen ? "Hide" : "Show") + " details of request " + r.id + " from " + (r.client || "an unknown client"));
     btn.innerHTML = CHEVRON; first.appendChild(btn); tr.appendChild(first);
-    cell(tr, localTime(r.ts), "nowrap"); cell(tr, r.route + " " + r.profile, "nowrap");
-    [r.model, r.ctx, r.prompt_tokens, r.gen_tokens, fmt(r.seconds), fmt(r.tokens_per_second)].forEach(v => cell(tr, v));
+    const when = cell(tr, ago(r.ts), "nowrap"); when.dataset.ts = r.ts; when.title = localTime(r.ts);
+    const program = (r.user_agent || "").split("/")[0].split(" ")[0];
+    const door = cell(tr, doorNames[r.route] || r.route + " " + r.profile);
+    door.append(el("span", { className: "who", textContent: [r.client, program].filter(Boolean).join(" \u00b7 ") }));
+    cell(tr, r.model, "hide-m"); cell(tr, r.prompt_tokens.toLocaleString("sv-SE") + " \u2192 " + r.gen_tokens.toLocaleString("sv-SE"), "n hide-m nowrap");
+    cell(tr, r.tokens_per_second == null ? "-" : fmt(r.tokens_per_second) + " tok/s", "n hide-m nowrap");
+    const [text, kind] = r.status === "dropped" ? [r.error || "dropped", "drop"] : STATUS[r.status] || [r.status, "wait"];
+    cell(tr, "").append(el("span", { className: "pill " + kind, textContent: text }));
     if (isOpen) tr.classList.add("open");
-    cell(tr, r.status, "st-" + r.status);
     body.appendChild(tr);
-    if (isOpen) { const dr = document.createElement("tr"), c = cell(dr, ""); dr.id = "detail-" + r.id; dr.className = "detail"; c.colSpan = 10; c.appendChild(detailView(details[r.id], r)); body.appendChild(dr); }
+    if (isOpen) { const dr = document.createElement("tr"), c = cell(dr, ""); dr.id = "detail-" + r.id; dr.className = "detail"; c.colSpan = 7; c.appendChild(detailView(details[r.id], r)); body.appendChild(dr); }
   }
-  $("recent-note").textContent = recent.length ? "Click a row to see where the request came from and what was said." : "No requests yet.";
+  $("recent-note").textContent = !recent.length ? "No requests yet." : !rows.length ? "No requests match this filter." : "Newest first. Click a row to see where the request came from and what was said.";
   if (keep) document.querySelector('[data-req-id="' + keep + '"]')?.focus();
 }
 
 async function refresh() {
   try {
     const d = await (await fetch("/api/status")).json();
-    if (d.gpu) { $("gpu-bar").style.width = (100 * d.gpu.used_mb / d.gpu.total_mb) + "%"; $("gpu-text").textContent = d.gpu.used_mb + " / " + d.gpu.total_mb + " MB"; }
-    else { $("gpu-bar").style.width = "0"; $("gpu-text").textContent = "no GPU reading"; }
-    $("engine").textContent = d.engine ? d.engine.model + " at " + d.engine.ctx + " tokens of context" : "No model loaded here";
-    drawGpuWho(d);
-    $("queue").textContent = (d.queue.running ? "Running: " + d.queue.running : "Idle") + (d.queue.pending.length ? "   Waiting: " + d.queue.pending.join(", ") : "");
-    $("comfy").textContent = d.comfy_pending === null ? "ComfyUI: not reachable" : "ComfyUI jobs: " + d.comfy_pending;
-    setRecent(d.recent);
+    $("build").textContent = d.build ? "build " + d.build : "";
+    doorNames = Object.fromEntries(Object.entries(d.doors || {}).map(([port, v]) => [port, v.name]));
+    drawGpu(d); drawEngine(d); drawQueue(d);
+    setRecent(d.recent); tickTimes();
     if (d.doors && typeof drawActivity === "function") drawActivity(d.doors);
   } catch (e) { $("queue").textContent = "Cannot reach Ratatosk"; }
 }
 
 initSettings();
+drawFilters();
 refresh(); setInterval(refresh, 2000);
 </script>
 </body>

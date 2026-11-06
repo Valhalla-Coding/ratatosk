@@ -45,13 +45,17 @@ async def rig(tmp_path, aiohttp_client):
 
 async def test_status_shape(rig):
     data = await (await rig.client.get("/api/status")).json()
-    assert set(data) == {"queue", "engine", "comfy_pending", "gpu", "recent", "doors"}
-    assert data["doors"]["11434"] == {"today": 0, "last_seen": None, "busy": False}
-    assert data["queue"] == {"running": None, "pending": []}
+    assert set(data) == {"build", "queue", "engine", "comfy_pending", "gpu", "recent", "doors"}
+    assert isinstance(data["build"], str) and data["build"]
+    assert data["doors"]["11434"].items() >= {"today": 0, "last_seen": None, "busy": False}.items()
+    assert data["doors"]["11434"]["name"] in {"General text", "Roleplay", "ComfyUI images"}
+    assert data["queue"] == {"running": None, "pending": [], "jobs": []}
     assert data["engine"] is None and data["comfy_pending"] == 0
     assert data["gpu"] == {"used_mb": 100, "total_mb": 8192}
     rig.engine.loaded = (Path("/m/a.gguf"), 16384)
-    assert (await (await rig.client.get("/api/status")).json())["engine"] == {"model": "a.gguf", "ctx": 16384}
+    engine = (await (await rig.client.get("/api/status")).json())["engine"]
+    assert engine["model"] == "a.gguf" and engine["ctx"] == 16384 and engine["capabilities"] == {}
+    assert 0 <= engine["idle_unload_in"] <= rig.settings.idle_minutes * 60  # seconds until the idle timer unloads it
 
 
 async def test_settings_put_persists_and_rejects_bad_input(rig):
@@ -155,3 +159,9 @@ async def test_the_settings_script_is_served_and_stored_text_can_be_cleared(rig)
     assert (await rig.client.post("/api/history/clear-text")).status == 200
     detail = await (await rig.client.get("/api/requests/1")).json()
     assert detail["prompt_text"] is None and detail["reply_text"] is None and detail["gen_tokens"] == 1  # the numbers stay
+
+
+def test_build_id_is_a_short_commit_and_date_or_dev():
+    from ratatosk.build import build_id
+    import re
+    assert re.fullmatch(r"[0-9a-f]{7,} \d{4}-\d\d-\d\d|dev", build_id())
