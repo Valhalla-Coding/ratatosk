@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ratatosk</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <style>
   :root { --bg:#14161b; --panel:#1d2027; --line:#2c313b; --text:#e6e8ec; --dim:#8d94a3; --accent:#e8a23c; --good:#5cc08a; --bad:#e0645c; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, sans-serif; }
   header { display:flex; align-items:center; gap:1rem; padding:.8rem 1rem; border-bottom:1px solid var(--line); }
-  h1 { margin:0; font-size:1.2rem; color:var(--accent); }
+  h1 { margin:0; font-size:1.2rem; color:var(--accent); display:flex; align-items:center; gap:.5rem; }
   nav button { background:none; border:0; color:var(--dim); font:inherit; padding:.4rem .8rem; cursor:pointer; border-bottom:2px solid transparent; }
   nav button.on { color:var(--text); border-color:var(--accent); }
   main { max-width:900px; margin:0 auto; padding:1rem; }
@@ -91,7 +94,7 @@
 </head>
 <body>
 <header>
-  <h1>🐿️ Ratatosk</h1>
+  <h1><img src="/static/ratatosk-mark.svg" width="30" height="30" alt="">Ratatosk</h1>
   <nav><button id="tab-now" class="on" onclick="show('now')">Now</button><button id="tab-settings" onclick="show('settings')">Settings</button></nav>
 </header>
 <main>

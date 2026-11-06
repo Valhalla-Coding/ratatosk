@@ -1,3 +1,5 @@
+<p align="center"><img src="ratatosk/static/ratatosk-mark.svg" width="120" alt="Ratatosk, a squirrel with a messenger satchel"></p>
+
 # Ratatosk
 
 Traffic control for one GPU. Ratatosk sits in front of [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` (text and vision) and [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (images) and lets several programs share a single graphics card without stepping on each other.
