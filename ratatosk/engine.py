@@ -24,6 +24,7 @@ class Engine:
         self._health_timeout = health_timeout
         self._proc: asyncio.subprocess.Process | None = None
         self._mmproj: Path | None = None
+        self._extra: tuple = ()
         self.loaded: tuple[Path, int] | None = None
 
     @property
@@ -34,7 +35,7 @@ class Engine:
     def pid(self) -> int | None:
         return self._proc.pid if self._proc and self._proc.returncode is None else None
 
-    def argv(self, model: Path, ctx: int, mmproj: Path | None = None) -> list[str]:
+    def argv(self, model: Path, ctx: int, mmproj: Path | None = None, extra: tuple = ()) -> list[str]:
         s = self._settings
         argv = [f"{s.engine_dir}/backend/llama-server", "--model", str(model), "--ctx-size", str(ctx),
                 "--host", "127.0.0.1", "--port", str(s.engine_port), "--fit", "on", "--flash-attn", "on",
@@ -43,6 +44,16 @@ class Engine:
             argv += ["--mmproj", str(mmproj), "--image-max-tokens", str(s.image_max_tokens)]
             if not s.mmproj_on_gpu:
                 argv.append("--no-mmproj-offload")
+        if extra:  # tuned settings: flag/value pairs that replace the same flag above
+            flags = set(extra[::2])
+            kept, i = [], 0
+            while i < len(argv):
+                if argv[i] in flags:
+                    i += 2
+                    continue
+                kept.append(argv[i])
+                i += 1
+            argv = kept + list(extra)
         return argv
 
     def _env(self) -> dict:
@@ -50,16 +61,17 @@ class Engine:
         old = os.environ.get("LD_LIBRARY_PATH")
         return {**os.environ, "LD_LIBRARY_PATH": f"{libs}:{old}" if old else libs}
 
-    async def ensure(self, model: Path, ctx: int, mmproj: Path | None = None) -> None:
-        """Make sure llama-server is running this model (with this vision file) at this context, (re)starting it if not."""
-        model = Path(model)
+    async def ensure(self, model: Path, ctx: int, mmproj: Path | None = None, extra: tuple = ()) -> None:
+        """Make sure llama-server is running this model (with this vision file and these tuned settings) at this context,
+        (re)starting it if not."""
+        model, extra = Path(model), tuple(extra)
         mmproj = Path(mmproj) if mmproj else None
-        if self.loaded == (model, ctx) and self._mmproj == mmproj and self.pid is not None:
+        if self.loaded == (model, ctx) and self._mmproj == mmproj and self._extra == extra and self.pid is not None:
             return
         await self.stop()
         log_path = Path(self._settings.data_dir) / "engine.log"  # kept so a failed start can be diagnosed
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        argv = self._argv_override(model, ctx) if self._argv_override else self.argv(model, ctx, mmproj)
+        argv = self._argv_override(model, ctx) if self._argv_override else self.argv(model, ctx, mmproj, extra)
         try:
             with open(log_path, "ab") as log:
                 self._proc = await asyncio.create_subprocess_exec(*argv, env=self._env(), stdout=log, stderr=log)
@@ -70,7 +82,7 @@ class Engine:
         except BaseException:
             await self.stop()
             raise
-        self.loaded, self._mmproj = (model, ctx), mmproj
+        self.loaded, self._mmproj, self._extra = (model, ctx), mmproj, extra
 
     async def _wait_healthy(self, proc: asyncio.subprocess.Process) -> None:
         deadline = time.monotonic() + self._health_timeout
@@ -88,7 +100,7 @@ class Engine:
         raise EngineError(f"the engine was not healthy after {self._health_timeout:.0f} s")
 
     async def stop(self) -> None:
-        proc, self.loaded, self._mmproj = self._proc, None, None
+        proc, self.loaded, self._mmproj, self._extra = self._proc, None, None, ()
         if proc is None:
             return
         if proc.returncode is None:

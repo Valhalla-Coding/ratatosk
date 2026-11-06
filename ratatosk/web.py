@@ -11,7 +11,7 @@ from aiohttp import web
 
 from ratatosk.build import build_id
 from ratatosk.imagebackend import ImageBackend, parse_call
-from ratatosk import modelstore, skills, skillstore
+from ratatosk import modelstore, skills, skillstore, tuner
 from ratatosk.gateway_llm import AppContext
 from ratatosk.updates import REPO_PATTERN
 from ratatosk.settings import IMAGE_BACKENDS, Settings, save_settings, settings_from_dict
@@ -135,6 +135,8 @@ def validate_settings(data) -> None:
     for key in ("mmproj_on_gpu", "update_check"):
         if key in data and not isinstance(data[key], bool):
             raise ValueError(f"{key} must be true or false")
+    if "tuned_off" in data and not (isinstance(data["tuned_off"], list) and all(isinstance(x, str) for x in data["tuned_off"])):
+        raise ValueError("tuned_off must be a list of model ids")
     if "update_repo" in data and not (isinstance(data["update_repo"], str) and (data["update_repo"] == "" or REPO_PATTERN.match(data["update_repo"]))):
         raise ValueError("update_repo must look like owner/name")
     if "request_defaults" in data and not (isinstance(data["request_defaults"], dict) and all(
@@ -314,4 +316,6 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_put("/api/settings", put_settings)
     modelstore.add_routes(app, ctx, settings_path, gpu_reader)
     skillstore.add_routes(app, ctx, settings_path)
+    if ctx.tuner:
+        tuner.add_routes(app, ctx, settings_path)
     return app

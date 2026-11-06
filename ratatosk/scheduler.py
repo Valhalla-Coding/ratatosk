@@ -33,9 +33,22 @@ class Scheduler:
         self.last_kind: str | None = "image"
         self._recent: list[tuple[float, int]] = []
         self._last_activity = clock()
+        self.tuned: Callable[[str, int], tuple] | None = None  # the settings a benchmark found for (model id, context size)
 
     def limit_bucket(self) -> int:
         return BUCKETS[-1]
+
+    def touch(self) -> None:
+        """Count now as the last time the engine was used (the idle timer starts from here)."""
+        self._last_activity = self.clock()
+
+    async def make_room(self) -> None:
+        """If the last thing on the GPU was an image program, ask them all to let go before the engine starts."""
+        if self.last_kind == "image":
+            try:
+                await self.images.free()
+            except Exception:  # ponytail: an image program down or busy; carry on, a failed engine start will say if memory is short
+                pass
 
     async def run_llm(self, rank: "Rank | int", model: Model, needed: int, handler: Callable[[str], Awaitable[Any]]) -> Any:
         rank = _as_rank(rank)
@@ -46,13 +59,11 @@ class Scheduler:
             bucket = pick_bucket(needed, current, self._recent, now, self.limit_bucket())
             if bucket is None:
                 raise ValueError("the needed context is larger than the largest bucket")
-            if self.last_kind == "image":
-                try:
-                    await self.images.free()
-                except Exception:  # ponytail: an image program down or busy; carry on, a failed engine start will say if memory is short
-                    pass
+            await self.make_room()
+            extra = tuple(self.tuned(model.id, bucket)) if self.tuned else ()
             try:
-                await self.engine.ensure(Path(model.path), bucket, model.mmproj)
+                await (self.engine.ensure(Path(model.path), bucket, model.mmproj, extra) if extra
+                       else self.engine.ensure(Path(model.path), bucket, model.mmproj))
             except BaseException:
                 self.last_kind = None
                 raise

@@ -15,6 +15,7 @@ from ratatosk.gpuqueue import GpuQueue
 from ratatosk.imagebackend import ImageBackend, ImageBackends
 from ratatosk.models import scan
 from ratatosk.scheduler import Scheduler
+from ratatosk.tuner import Tuner
 from ratatosk.updates import Updates
 from ratatosk.settings import load_settings
 from ratatosk.web import make_ui_app
@@ -54,6 +55,8 @@ async def start(settings_path: Path) -> Service:
     ctx = AppContext(settings, scheduler, engine, Db(Path(settings.data_dir) / "ratatosk.db", settings.keep_content),
                      lambda: scan([Path(f["path"]) for f in settings.model_folders], settings.mmproj_files), backends,
                      Updates(settings, session, build_id()))
+    ctx.tuner = Tuner(settings, scheduler, engine, ctx.db, ctx.models_provider)
+    scheduler.tuned = ctx.tuner.applied
     queue.start()
     loop = asyncio.get_running_loop()
     service = Service(engine, queue, session, loop.create_task(scheduler.idle_loop()), loop.create_task(ctx.updates.loop()))

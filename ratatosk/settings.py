@@ -62,6 +62,7 @@ class Settings:
     reply_reserve: int = 2048  # context kept free for a reply when sizing the engine; a 32k context halves the text speed here
     mmproj_on_gpu: bool = False  # on the 8 GB GPU the projector costs half the text speed; on the CPU a picture takes longer
     request_defaults: dict = field(default_factory=dict)  # model name or id -> request fields to add when the client left them out
+    tuned_off: list = field(default_factory=list)  # model ids whose benchmark result is not applied
     skills_budget: int = 600  # tokens the selected skills may add before the Skills window warns
     github_api_url: str = "https://api.github.com"  # where "add a skill" and the update check look; changed in tests
     github_raw_url: str = "https://raw.githubusercontent.com"

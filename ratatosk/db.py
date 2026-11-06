@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from pathlib import Path
 
@@ -21,6 +22,7 @@ class Db:
         self._con = sqlite3.connect(path, check_same_thread=False)
         self._con.row_factory = sqlite3.Row
         self._con.execute(_SCHEMA)
+        self._con.execute("CREATE TABLE IF NOT EXISTS tunes (model TEXT, bucket INTEGER, data TEXT NOT NULL, PRIMARY KEY (model, bucket))")
         have = {row["name"] for row in self._con.execute("PRAGMA table_info(requests)")}
         for name, kind in _EXTRA.items():
             if name not in have:
@@ -56,6 +58,22 @@ class Db:
         """Per door (as the port text it was logged under): requests today and the time of the last one (UTC)."""
         rows = self._con.execute("SELECT route, SUM(date(ts) = date('now')) AS today, MAX(ts) AS last_seen FROM requests GROUP BY route")
         return {r["route"]: {"today": r["today"], "last_seen": r["last_seen"]} for r in rows}
+
+    def tune_put(self, doc: dict) -> None:
+        """A benchmark's progress and result for one (model, context size); `doc` carries both."""
+        self._con.execute("INSERT OR REPLACE INTO tunes (model, bucket, data) VALUES (?, ?, ?)", (doc["model"], doc["bucket"], json.dumps(doc)))
+        self._con.commit()
+
+    def tune_get(self, model: str, bucket: int) -> dict | None:
+        row = self._con.execute("SELECT data FROM tunes WHERE model = ? AND bucket = ?", (model, bucket)).fetchone()
+        return json.loads(row["data"]) if row else None
+
+    def tunes(self, model: str) -> list[dict]:
+        return [json.loads(r["data"]) for r in self._con.execute("SELECT data FROM tunes WHERE model = ? ORDER BY bucket", (model,))]
+
+    def tune_delete(self, model: str) -> None:
+        self._con.execute("DELETE FROM tunes WHERE model = ?", (model,))
+        self._con.commit()
 
     def clear_text(self) -> None:
         self._con.execute("UPDATE requests SET prompt_text = NULL, reply_text = NULL")

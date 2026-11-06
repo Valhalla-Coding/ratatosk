@@ -31,6 +31,7 @@ class AppContext:
     backends: dict = field(default_factory=dict)  # image door port -> ImageBackend
     updates: object = None  # an updates.Updates, when the service runs
     open_doors: object = None  # async callable that opens or closes listeners to match the settings
+    tuner: object = None  # a tuner.Tuner, when the service runs
 
 
 PICTURE_TYPES = ("image_url", "input_image", "image")  # OpenAI chat, OpenAI Responses, Anthropic

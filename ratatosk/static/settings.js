@@ -358,10 +358,76 @@ function drawModels() {
     const radio = el("input", { type: "radio", name: "default-model", checked: S.default_model.toLowerCase() === m.id, ariaLabel: "Default model " + m.file });
     radio.onchange = () => { S.default_model = m.id; updateBar(); };
     const trash = withIcon(ICON.trash, "button", { type: "button", className: "trash", title: "Delete from disk", ariaLabel: "Delete " + m.file, onclick: () => deleteDialog(m) });
+    const bench = el("button", { type: "button", className: "small", textContent: "Benchmark", title: "Find the settings that make this model fastest", onclick: () => openTune(m) });
     body.append(el("tr", { className: "model" }, el("td", {}, radio),
       el("td", {}, el("b", { textContent: m.file.replace(/\.gguf$/i, "") }), el("div", { className: "caps" }, pills.length ? pills : el("span", { className: "dim", textContent: "text only" }))),
-      el("td", { className: "nowrap", textContent: gb(m.size) }), el("td", {}, chips, add), el("td", {}, trash)));
+      el("td", { className: "nowrap", textContent: gb(m.size) }), el("td", {}, chips, add), el("td", { className: "nowrap" }, bench, " ", trash)));
   }
+}
+
+// ---------- benchmark: which engine settings make this model fastest
+let tuneModel = null, tuneTimer = null, tuneData = { running: null, buckets: [], results: [] };
+
+async function loadTune() { tuneData = await (await fetch("/api/tune")).json(); drawTune(); }
+
+async function openTune(m) {
+  tuneModel = m;
+  document.getElementById("tune-model").textContent = m.file.replace(/\.gguf$/i, "");
+  await loadTune();
+  const sel = document.getElementById("tune-bucket");
+  if (!sel.options.length) sel.replaceChildren(...tuneData.buckets.map(b => new Option((b / 1024) + "k tokens", b, false, b === 16384)));
+  drawTune();
+  document.getElementById("tunedlg").showModal();
+}
+
+function drawTune() {
+  const m = tuneModel; if (!m) return;
+  const bucket = +document.getElementById("tune-bucket").value || 16384, run = tuneData.running;
+  const mine = run && run.model === m.id, busy = !!run;
+  const doc = tuneData.results.find(d => d.model === m.id && d.bucket === bucket);
+  const go = document.getElementById("tune-go"), stop = document.getElementById("tune-stop"), status = document.getElementById("tune-status");
+  go.disabled = busy; go.textContent = doc && doc.state === "paused" ? "Carry on" : doc && doc.state === "done" ? "Run again" : "Start";
+  stop.hidden = !mine;
+  status.className = doc && doc.state === "error" ? "err" : "dim";
+  status.textContent = mine ? `${run.current === "waiting" ? "Waiting for the GPU to be free." : "Measuring: " + run.current + "."} (${run.done} of about ${run.total} done)`
+    : busy ? "Another model is being benchmarked." : doc ? doc.message : "Not benchmarked at this context size yet.";
+  const table = document.getElementById("tune-table"), rows = document.getElementById("tune-rows");
+  table.hidden = !doc || !doc.candidates.length; rows.replaceChildren();
+  for (const c of (doc ? doc.candidates : [])) {
+    const inUse = (doc.applied_name || "default") === c.name || (c.name === "default" && !(doc.applied || []).length);
+    const use = el("button", { type: "button", className: "small", textContent: inUse ? "in use" : "Use", disabled: inUse || !!c.error });
+    use.onclick = async () => { await fetch("/api/tune/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: m.id, bucket, name: c.name }) }); loadTune(); };
+    const label = c.name + (c.informational ? " (quality cost not measured)" : "");
+    rows.append(el("tr", { className: inUse ? "best" : "" },
+      el("td", { textContent: label }),
+      c.error ? el("td", { className: "err", colSpan: 3, textContent: c.error }) : el("td", { className: "n", textContent: c.gen_ps }),
+      ...(c.error ? [] : [el("td", { className: "n", textContent: c.prompt_ps }), el("td", { className: "n", textContent: c.typical_s + " s" })]),
+      el("td", {}, use)));
+  }
+  document.getElementById("tune-use").checked = !S.tuned_off.includes(m.id);
+  clearTimeout(tuneTimer);
+  if (busy && document.getElementById("tunedlg").open) tuneTimer = setTimeout(loadTune, 2000);
+}
+
+function initTune() {
+  document.getElementById("tune-bucket").onchange = drawTune;
+  document.getElementById("tune-go").onclick = async () => {
+    const res = await fetch("/api/tune/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: tuneModel.id, bucket: +document.getElementById("tune-bucket").value }) });
+    if (!res.ok) document.getElementById("tune-status").textContent = (await res.json()).error;
+    loadTune();
+  };
+  document.getElementById("tune-stop").onclick = async () => { await fetch("/api/tune/stop", { method: "POST" }); loadTune(); };
+  document.getElementById("tune-reset").onclick = async () => {
+    if (!confirm("Forget the benchmark results for this model? Its tuned settings stop being used.")) return;
+    await fetch("/api/tune/" + encodeURIComponent(tuneModel.id), { method: "DELETE" }); loadTune();
+  };
+  document.getElementById("tune-use").onchange = e => {
+    const off = new Set(S.tuned_off); e.target.checked ? off.delete(tuneModel.id) : off.add(tuneModel.id);
+    S.tuned_off = [...off]; updateBar();
+  };
+  const dlg = document.getElementById("tunedlg");
+  document.getElementById("tune-close").onclick = () => dlg.close();
+  dlg.addEventListener("close", () => clearTimeout(tuneTimer));
 }
 
 function nameDialog(m) {
@@ -550,6 +616,7 @@ function initSettings() {
   };
   document.getElementById("add-door").onclick = addDoor;
   document.getElementById("skills-find").onclick = findSkills;
+  initTune();
   document.getElementById("skills-close").onclick = () => { document.getElementById("skillsdlg").close(); drawDoors(); };
   document.getElementById("find-btn").onclick = findFiles;
   document.getElementById("add-folder").onclick = () => { S.model_folders.push({ path: "", label: "" }); drawFields(); updateBar(); };

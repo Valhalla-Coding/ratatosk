@@ -60,7 +60,7 @@ async def native(request):
     """llama.cpp's own /completion and /infill: the reply text is in "content"."""
     body = await request.json()
     log({"event": "request", "path": request.path, "body": body, "ctx": args.ctx_size, "pid": os.getpid()})
-    timings = {"predicted_n": 3, "predicted_per_second": 25.0}
+    timings = {"predicted_n": 3, "predicted_per_second": 25.0, "prompt_n": 100, "prompt_per_second": 500.0}
     if not body.get("stream"):
         return web.json_response({"content": "hello", "tokens_predicted": 1, "timings": {**timings, "predicted_n": 1}})
     resp = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
