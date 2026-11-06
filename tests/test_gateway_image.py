@@ -261,3 +261,21 @@ async def test_the_webui_pages_generate_button_is_queued_but_its_other_calls_are
     junk = await client.post("/queue/join", data=b"not json")
     assert junk.status == 200
     assert len(other.db.recent()) == 1  # neither the dropdown nor the junk was treated as a picture
+
+
+def test_which_addresses_count_as_the_local_network():
+    from ratatosk.gateway_image import is_lan
+    assert all(is_lan(a) for a in ("127.0.0.1", "192.168.1.20", "10.1.2.3", "172.16.0.9", "::1", "::ffff:192.168.1.5"))
+    assert not any(is_lan(a) for a in ("8.8.8.8", "2001:4860:4860::8888", "::ffff:8.8.8.8", None, "garbage"))
+
+
+async def test_lan_only_refuses_the_installer_from_outside_but_not_the_rest(other, monkeypatch):
+    from ratatosk import gateway_image
+    client, _ = await other.door(Route(8188, "image", backend="comfyui", address=other.address, lan_only=True))
+    assert (await client.get("/v2/manager/version")).status != 403  # asked from 127.0.0.1
+    monkeypatch.setattr(gateway_image, "is_lan", lambda address: False)
+    for path in ("/v2/manager/queue/install", "/manager/reboot", "/api/customnode/getlist", "/api/Manager/x"):
+        assert (await client.post(path)).status == 403
+    assert (await client.get("/system_stats")).status != 403  # ordinary use stays open
+    open_client, _ = await other.door(Route(8189, "image", backend="comfyui", address=other.address))
+    assert (await open_client.post("/v2/manager/queue/install")).status != 403  # option off

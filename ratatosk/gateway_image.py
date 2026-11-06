@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import json
 import time
 
@@ -17,6 +18,20 @@ HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authoriza
               "transfer-encoding", "upgrade", "content-length"}
 MAX_BODY = 256 * 2**20  # image uploads and large workflows go through this app
 JOIN_GRACE = 10.0  # seconds a page's Generate may take to show up as busy after its request was accepted
+
+
+MANAGER_SEGMENTS = {"manager", "customnode", "snapshot", "externalmodel"}  # ComfyUI-Manager's routes, under /, /api and /v2
+
+
+def is_lan(address) -> bool:
+    """Loopback, 10/8, 172.16/12, 192.168/16 or link-local. shortcut: a reverse proxy in front makes everyone look local, put the check there instead."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_private
 
 
 def _clean(headers) -> dict:
@@ -121,7 +136,14 @@ def make_image_app(route: Route, ctx: AppContext) -> web.Application:
             await resp.write_eof()
             return resp
 
-    app = web.Application(client_max_size=MAX_BODY)
+    @web.middleware
+    async def lan_only(request: web.Request, handler):
+        """With the option on, the program's installer (ComfyUI-Manager) only answers the local network."""
+        if route.lan_only and MANAGER_SEGMENTS & set(request.path.lower().split("/")) and not is_lan(request.remote):
+            return web.json_response({"error": "installing nodes and models is only allowed from the local network"}, status=403)
+        return await handler(request)
+
+    app = web.Application(client_max_size=MAX_BODY, middlewares=[lan_only])
     app.on_startup.append(start_session)
     app.on_cleanup.append(close_session)
     for path in backend.job_paths():  # a path that is not listed here just passes through

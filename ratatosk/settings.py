@@ -19,6 +19,7 @@ class Route:
     address: str = ""  # image doors: where that program listens
     job_paths: list = field(default_factory=list)  # custom backend: POST paths that make a picture
     unload: str = ""  # custom backend: the call that frees its GPU memory, like "POST /unload"
+    lan_only: bool = False  # ComfyUI door: its node/model installer (ComfyUI-Manager) answers the local network only
     skills: list = field(default_factory=list)  # text doors: names of the skills added to every request
 
     def title(self) -> str:

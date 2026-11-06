@@ -147,6 +147,8 @@ function doorRow(r, i) {
     r.backend === "custom" ? field("unload", "Call that frees its memory", { placeholder: "POST /unload" }) : null,
     r.backend === "custom" ? el("label", {}, el("span", { textContent: "Calls that make a picture" }),
       Object.assign(el("input", { type: "text", value: (r.job_paths || []).join(", "), placeholder: "/generate, /edit" }), { oninput(e) { r.job_paths = e.target.value.split(",").map(x => x.trim()).filter(Boolean); updateBar(); } })) : null,
+    r.backend === "comfyui" ? el("label", { className: "plain" }, Object.assign(el("input", { type: "checkbox", checked: !!r.lan_only }), { onchange(e) { r.lan_only = e.target.checked; updateBar(); } }),
+      " Let only the local network install nodes and models (ComfyUI-Manager). Use this if you set its security level to weak.") : null,
     el("p", { className: "note dim", textContent: (usual ? "Apps made for " + BACKENDS[r.backend][0] + " look for it on port " + usual + ", so that is the port to give this door if they should find it. " : "") + "The program itself has to run on another port, the address above." + (r.backend === "sdwebui" ? " Start it with --api, or Ratatosk cannot unload it." : "") }),
     testRow(r)];
   const panel = el("div", { className: "panel" },

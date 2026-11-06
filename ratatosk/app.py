@@ -60,7 +60,7 @@ async def start(settings_path: Path) -> Service:
     queue.start()
     loop = asyncio.get_running_loop()
     service = Service(engine, queue, session, loop.create_task(scheduler.idle_loop()), loop.create_task(ctx.updates.loop()))
-    built_from = lambda r: (r.kind, r.profile, r.backend, tuple(r.job_paths))  # a change in any of these needs a new listener
+    built_from = lambda r: (r.kind, r.profile, r.backend, tuple(r.job_paths), r.lan_only)  # a change in any of these needs a new listener
 
     async def open_doors() -> None:
         """Close doors that are gone or changed and open new ones, so a saved door works at once."""

@@ -105,6 +105,8 @@ def _validate_image_route(route: dict) -> None:
         raise ValueError("a door's name must be text")
     if not (isinstance(route.get("skills", []), list) and all(isinstance(n, str) and skills.NAME.match(n) for n in route.get("skills", []))):
         raise ValueError("a door's skills must be a list of skill names")
+    if not isinstance(route.get("lan_only", False), bool):
+        raise ValueError("a door's lan_only must be true or false")
     if route["kind"] != "image":
         return
     if route.get("backend") not in IMAGE_BACKENDS:

@@ -68,6 +68,8 @@ Start Stable Diffusion WebUI with `--api`, or it has no `/sdapi` calls for Ratat
 
 Stable Diffusion WebUI's own page works through its door too: pressing Generate there is queued like any other picture, because Ratatosk recognises the page's generate request (its first argument is a `task(...)` id). Other clicks on the page pass straight through.
 
+A ComfyUI door has one more option: **Let only the local network install nodes and models**. ComfyUI-Manager only installs from a browser when its `security_level` is `weak` (in `user/__manager/config.ini`), and `weak` lets anyone who can reach the page install code. With the option on, the door answers the manager's paths (`/manager`, `/customnode`, `/snapshot`, `/externalmodel`, also under `/api` and `/v2`) only to addresses on your own network (loopback, 10.x, 172.16-31.x, 192.168.x, link-local) and refuses the rest with 403. It looks at the address the connection came from, so it does not protect a door that sits behind a reverse proxy.
+
 A custom door is refused unless it names an unload call. Everything else a program serves (its web page, model lists, uploads) passes straight through.
 
 ## Updates
