@@ -73,3 +73,12 @@ A custom door is refused unless it names an unload call. Everything else a progr
 ## Updates
 
 Settings has an Updates section. Once a day (and whenever you press Check now) Ratatosk asks GitHub whether the `main` branch has commits your copy does not, using the commit id shown next to the name in the header. If so, the header says "update available" and Settings shows how many commits and the newest one. It never downloads or installs anything. Switch the daily check off, or point it at a fork, in the same section. The only thing sent is the request to `api.github.com`.
+
+## Skills
+
+A skill is a block of instructions that Ratatosk adds to every request on a text door, so a client does not need to carry it. Each text door has a Skills button in Settings: a list of the installed skills where a click switches one on or off, a running total of the tokens they add, and "Add skills from GitHub" (paste `owner/repo`; Ratatosk lists every `SKILL.md` in it, only when you ask).
+
+- **Format.** A folder `skills/<name>/SKILL.md` in the data folder, in the layout Claude skills use: a header with `name`, `description`, optional `position` (`start` or `end`, default `end`) and optional `trigger` (comma-separated keywords; without it the skill is on for every request), then the text. Only that file is read. Nothing in a skill is ever run.
+- **Placement.** `end` skills go last, where a model pays most attention: after the final user message, or just before the assistant's turn in a raw ChatML prompt. `start` skills go into the system text. A request that cannot take them is left alone, and the request's details say why.
+- **Never stored.** The text is added on the way to the engine, so it is not in the client's chat history and cannot pile up. Each request's details list the skills it got and what they cost in tokens.
+- **Cost.** Skills use the context. The window shows what the selected ones add, exactly while the engine is running and as an estimate otherwise, and warns above the `skills_budget` setting (600 tokens). A long skill such as [humanizer](https://github.com/blader/humanizer) is about 8,000 tokens.

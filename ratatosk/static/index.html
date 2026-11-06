@@ -82,9 +82,9 @@
   .chip .x { background:none; border:0; cursor:pointer; color:var(--bad); margin-left:.35rem; font-weight:700; padding:0; }
   .trash { background:none; border:0; color:var(--bad); padding:.3rem; border-radius:5px; cursor:pointer; } .trash:hover { background:rgba(224,100,92,.12); }
   button.danger, .danger { background:var(--bad); color:#1d0907; } .danger-text { color:var(--bad); }
-  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:1rem 1.2rem; max-width:26rem; } dialog::backdrop { background:rgba(0,0,0,.6); } dialog h3 { margin:0 0 .3rem; font-size:1rem; }
+  #skillsdlg { max-width:42rem; width:92vw; } dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:1rem 1.2rem; max-width:26rem; } dialog::backdrop { background:rgba(0,0,0,.6); } dialog h3 { margin:0 0 .3rem; font-size:1rem; }
   dialog label.plain { color:var(--text); } #presets { margin:.5rem 0; } .dlgbtn { display:flex; gap:.5rem; justify-content:flex-end; margin-top:.8rem; }
-  .pick { display:block; margin:.2rem 0; color:var(--text); } .pick.row { display:flex; align-items:center; gap:.6rem; padding:.3rem .4rem; border-radius:6px; cursor:pointer; } .pick.row:hover { background:var(--panel); } .pick.row .what { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; } #find-out .pick.row > * { flex:none; } #find-out .pick.row > .what { flex:1 1 auto; } #find-out .pick.row input { width:auto; } .pick input { width:auto; } #find-out, #dl-box { margin:.4rem 0; } .dl { font-size:.9rem; }
+  .pick { display:block; margin:.2rem 0; color:var(--text); } .pick.row { display:flex; align-items:center; gap:.6rem; padding:.3rem .4rem; border-radius:6px; cursor:pointer; } .pick.row:hover { background:var(--panel); } #skills-body .pick.row > *, #skills-found .pick.row > * { flex:none; } #skills-body .pick.row > .what, #skills-found .pick.row > .what { flex:1 1 auto; } #skills-body .pick.row input[type=checkbox], #skills-found .pick.row input { width:auto; } .pick.row .what { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; } #find-out .pick.row > * { flex:none; } #find-out .pick.row > .what { flex:1 1 auto; } #find-out .pick.row input { width:auto; } .pick input { width:auto; } #find-out, #dl-box { margin:.4rem 0; } .dl { font-size:.9rem; }
   details > summary { cursor:pointer; color:var(--dim); padding:.3rem 0; } #raw { min-height:14rem; }
   .savebar { position:fixed; left:0; right:0; bottom:0; background:#101216; border-top:1px solid var(--line); padding:.7rem 1rem; display:flex; gap:.8rem; align-items:center; justify-content:center; flex-wrap:wrap; z-index:10; }
   .savebar[hidden] { display:none; } .savebar .n { background:var(--accent); color:#1b1306; border-radius:99px; padding:.05rem .55rem; font-weight:600; font-size:.85rem; }
@@ -142,6 +142,13 @@
           <div class="frow"><div class="what"><b>Add a model</b><span class="dim">Paste a Hugging Face link. Ratatosk lists the GGUF files and you pick one.</span></div><span class="addm"><input type="text" id="hf-url" placeholder="https://huggingface.co/owner/model" aria-label="Hugging Face link"><button class="act" type="button" id="find-btn">Find files</button></span></div>
           <div id="find-out"></div><div id="dl-box"></div>
           <details><summary>Model folders (<span id="folder-count">0</span>)</summary><div id="folder-list"></div><button type="button" class="chip add" id="add-folder">+ folder</button></details>
+          <dialog id="skillsdlg"><h3>Skills for <span id="skills-door"></span></h3>
+            <p class="dim">A skill is a block of instructions added to every request on this door, never to the chat history. Click a skill to switch it on or off.</p>
+            <div id="skills-body"></div><div id="skills-total" role="status"></div>
+            <details id="skills-add"><summary>Add skills from GitHub</summary>
+              <div class="frow"><input type="text" id="skills-url" placeholder="owner/repo or https://github.com/owner/repo" aria-label="GitHub repository"><button class="act" type="button" id="skills-find">Find skills</button></div>
+              <div id="skills-found"></div></details>
+            <div class="dlgbtn"><button class="act" type="button" id="skills-close">Done</button></div></dialog>
           <dialog id="namedlg"><form method="dialog"><h3>Add a name for <span id="dlgmodel"></span></h3><p class="dim">Clients can ask for this model by any name you give it.</p>
             <p class="dim small">Suggested from the model's own name:</p><div id="presets"></div>
             <label class="plain">Or your own: <input type="text" id="custom" placeholder="Cindy"></label><div id="dlgerr" class="err" role="alert"></div>
@@ -267,7 +274,8 @@ function detailView(d, r) {
       ["Route", r.route + " (" + r.profile + ")"], ["Reply", d.stream ? "streamed" : "all at once"]]),
     facts("How it ran", [["Waited before start", fmt(d.queue_seconds) + " s"], ["Total time", fmt(d.seconds) + " s"], ["Context", String(d.ctx)],
       ["Tokens in / out", d.prompt_tokens + " / " + d.gen_tokens], ["Speed", d.tokens_per_second == null ? "-" : fmt(d.tokens_per_second) + " tok/s"],
-      ["Reply length", d.max_tokens_asked ? "asked for " + d.max_tokens_asked + ", allowed " + d.max_tokens : "not asked, allowed " + d.max_tokens]]));
+      ["Reply length", d.max_tokens_asked ? "asked for " + d.max_tokens_asked + ", allowed " + d.max_tokens : "not asked, allowed " + d.max_tokens],
+      ...(d.skills ? [["Skills added", d.skills + " (" + d.skills_tokens + " tokens)"]] : [])]));
   wrap.appendChild(grid);
   if (d.error) { const e = document.createElement("div"); e.className = "st-error"; e.textContent = "Problem: " + d.error; wrap.appendChild(e); }
   if (d.prompt_text || d.reply_text) {

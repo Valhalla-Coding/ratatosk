@@ -123,6 +123,8 @@ function doorRow(r, i) {
       box.onchange = () => { r.allow = { ...(r.allow || allow), [key]: box.checked }; updateBar(); };
       return el("label", {}, box, " " + name);
     }));
+  const skillsBtn = el("button", { type: "button", className: "small", textContent: "Skills (" + (r.skills || []).length + " on)" });
+  skillsBtn.onclick = () => openSkills(r);
   const remove = el("button", { type: "button", className: "small danger-text", textContent: "Remove door" });
   remove.onclick = () => {
     S.routes.splice(i, 1);
@@ -154,6 +156,7 @@ function doorRow(r, i) {
     ...imageFields,
     image ? null : el("label", {}, el("span", { textContent: "Longest reply" }), el("span", { className: "inl" }, reply, " tokens ", words)),
     image ? null : feats,
+    image ? null : el("label", {}, el("span", { textContent: "Skills" }), skillsBtn),
     remove);
   return [main, el("tr", { className: "detail" }, el("td"), el("td", { colSpan: 4 }, panel))];
 }
@@ -167,6 +170,73 @@ function testRow(r) {
     out.className = d.ok ? "good" : "err"; out.textContent = d.message;
   };
   return el("p", {}, btn, " ", out);
+}
+
+// ---------- skills: instruction blocks added to every request on a text door
+let skillList = [], skillDoor = null;
+const tok = s => (s.exact ? "" : "about ") + s.tokens.toLocaleString("sv-SE") + " tokens";
+
+async function openSkills(r) {
+  skillDoor = r; r.skills = r.skills || [];
+  document.getElementById("skills-door").textContent = doorTitle(r) + " (port " + r.port + ")";
+  skillList = await (await fetch("/api/skills")).json();
+  document.getElementById("skills-found").replaceChildren();
+  drawSkills();
+  document.getElementById("skillsdlg").showModal();
+}
+
+function drawSkills() {
+  const r = skillDoor, body = document.getElementById("skills-body"), on = new Set(r.skills);
+  const setSkills = () => {
+    r.skills = [...r.skills.filter(n => !skillList.some(s => s.name === n)), ...skillList.filter(s => on.has(s.name)).map(s => s.name)];
+    drawSkills(); updateBar();
+  };
+  body.replaceChildren(...(skillList.length ? skillList.map(sk => {
+    const box = el("input", { type: "checkbox", checked: on.has(sk.name), ariaLabel: sk.title });
+    box.onchange = () => { box.checked ? on.add(sk.name) : on.delete(sk.name); setSkills(); };
+    const rm = el("button", { type: "button", className: "rm", textContent: "×", title: "Remove this skill from the disk", ariaLabel: "Remove " + sk.title });
+    rm.onclick = async e => {
+      e.preventDefault();
+      if (!confirm("Remove the skill " + sk.title + " from the disk? Every door that uses it loses it.")) return;
+      await fetch("/api/skills/" + sk.name, { method: "DELETE" });
+      skillList = skillList.filter(x => x.name !== sk.name);
+      for (const route of S.routes) route.skills = (route.skills || []).filter(n => n !== sk.name);
+      S0 = JSON.stringify({ ...JSON.parse(S0), routes: JSON.parse(S0).routes.map(x => ({ ...x, skills: (x.skills || []).filter(n => n !== sk.name) })) });  // already saved on disk
+      on.delete(sk.name); drawSkills(); updateBar();
+    };
+    return el("label", { className: "pick row" }, box,
+      el("span", { className: "what" }, el("b", { textContent: sk.title }), " ", el("span", { className: "dim", textContent: (sk.description || "").slice(0, 110) })),
+      el("span", { className: "pill wait", title: sk.trigger.length ? "Only when the request mentions: " + sk.trigger.join(", ") : "Added to every request", textContent: sk.position === "start" ? "at the start" : "at the end" }),
+      el("span", { className: "dim", textContent: tok(sk) }), rm);
+  }) : [el("p", { className: "dim", textContent: "No skills installed yet. Add some from GitHub below." })]));
+  const chosen = skillList.filter(s => on.has(s.name)), total = chosen.reduce((n, s) => n + s.tokens, 0), over = total > S.skills_budget;
+  const totalBox = document.getElementById("skills-total");
+  totalBox.className = over ? "err" : "dim";
+  totalBox.textContent = chosen.length ? `${chosen.length} on · adds ${chosen.some(s => !s.exact) ? "about " : ""}${total.toLocaleString("sv-SE")} tokens to every request`
+    + (over ? `, over the budget of ${S.skills_budget.toLocaleString("sv-SE")}: that much of the context goes to skills instead of the conversation` : "") : "None on.";
+}
+
+async function findSkills() {
+  const out = document.getElementById("skills-found"), url = document.getElementById("skills-url").value.trim();
+  out.replaceChildren(el("span", { className: "dim", textContent: "Looking…" }));
+  const res = await fetch("/api/skills/find", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+  const data = await res.json();
+  if (!res.ok) { out.replaceChildren(el("span", { className: "err", textContent: data.error })); return; }
+  if (!data.skills.length) { out.replaceChildren(el("span", { className: "dim", textContent: "No SKILL.md files in " + data.repo })); return; }
+  const chosen = new Set(), go = el("button", { type: "button", className: "act", textContent: "Add selected", disabled: true });
+  const rows = data.skills.map(f => {
+    const box = el("input", { type: "checkbox", ariaLabel: f.name });
+    box.onchange = () => { box.checked ? chosen.add(f.path) : chosen.delete(f.path); go.disabled = !chosen.size; };
+    return el("label", { className: "pick row" }, box, el("span", { className: "what", textContent: f.name + (f.path.includes("/") ? "  (" + f.path + ")" : "") }),
+      el("span", { className: "dim", textContent: "about " + f.tokens.toLocaleString("sv-SE") + " tokens" }), f.installed ? el("span", { className: "pill wait", textContent: "installed, will be replaced" }) : null);
+  });
+  go.onclick = async () => {
+    const res2 = await fetch("/api/skills/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: data.repo, commit: data.commit, paths: [...chosen] }) });
+    if (!res2.ok) { out.replaceChildren(el("span", { className: "err", textContent: (await res2.json()).error })); return; }
+    skillList = await (await fetch("/api/skills")).json();
+    out.replaceChildren(el("span", { className: "good", textContent: "Added. Switch them on in the list above." })); drawSkills();
+  };
+  out.replaceChildren(el("div", { className: "dim", textContent: data.repo + " · skills are read as text only; nothing in them is run" }), ...rows, go);
 }
 
 function drawDoors() {
@@ -479,6 +549,8 @@ function initSettings() {
     }
   };
   document.getElementById("add-door").onclick = addDoor;
+  document.getElementById("skills-find").onclick = findSkills;
+  document.getElementById("skills-close").onclick = () => { document.getElementById("skillsdlg").close(); drawDoors(); };
   document.getElementById("find-btn").onclick = findFiles;
   document.getElementById("add-folder").onclick = () => { S.model_folders.push({ path: "", label: "" }); drawFields(); updateBar(); };
   document.getElementById("raw-apply").onclick = applyRaw;

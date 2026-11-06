@@ -11,14 +11,14 @@ from aiohttp import web
 
 from ratatosk.build import build_id
 from ratatosk.imagebackend import ImageBackend, parse_call
-from ratatosk import modelstore
+from ratatosk import modelstore, skills, skillstore
 from ratatosk.gateway_llm import AppContext
 from ratatosk.updates import REPO_PATTERN
 from ratatosk.settings import IMAGE_BACKENDS, Settings, save_settings, settings_from_dict
 
-INT_FIELDS = ("ui_port", "engine_port", "max_tokens_cap", "max_tokens_cap_plain", "idle_minutes", "reserve_gb", "image_wait_seconds", "threads",
+INT_FIELDS = ("ui_port", "engine_port", "max_tokens_cap", "max_tokens_cap_plain", "idle_minutes", "reserve_gb", "image_wait_seconds", "skills_budget", "threads",
               "keep_content", "image_max_tokens", "reply_reserve")
-STR_FIELDS = ("engine_dir", "default_model", "data_dir", "hf_base_url")
+STR_FIELDS = ("github_api_url", "github_raw_url", "engine_dir", "default_model", "data_dir", "hf_base_url")
 PORT_FIELDS = ("ui_port", "engine_port")
 KINDS, PROFILES = ("llm", "image"), ("plain", "rp")
 FEATURES = ("vision", "reasoning", "tools")
@@ -103,6 +103,8 @@ async def read_gpu() -> dict | None:
 def _validate_image_route(route: dict) -> None:
     if not isinstance(route.get("name", ""), str):
         raise ValueError("a door's name must be text")
+    if not (isinstance(route.get("skills", []), list) and all(isinstance(n, str) and skills.NAME.match(n) for n in route.get("skills", []))):
+        raise ValueError("a door's skills must be a list of skill names")
     if route["kind"] != "image":
         return
     if route.get("backend") not in IMAGE_BACKENDS:
@@ -311,4 +313,5 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_get("/api/settings", get_settings)
     app.router.add_put("/api/settings", put_settings)
     modelstore.add_routes(app, ctx, settings_path, gpu_reader)
+    skillstore.add_routes(app, ctx, settings_path)
     return app

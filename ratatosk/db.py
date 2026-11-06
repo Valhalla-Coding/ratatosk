@@ -4,7 +4,7 @@ from pathlib import Path
 # Columns added after the first version; an older database gets them with ALTER TABLE.
 _EXTRA = {"client": "TEXT", "user_agent": "TEXT", "path": "TEXT", "stream": "INTEGER", "max_tokens_asked": "INTEGER",
           "max_tokens": "INTEGER", "queue_seconds": "REAL", "tokens_per_second": "REAL", "error": "TEXT",
-          "prompt_text": "TEXT", "reply_text": "TEXT"}
+          "prompt_text": "TEXT", "reply_text": "TEXT", "skills": "TEXT", "skills_tokens": "INTEGER"}
 _TEXT = ("prompt_text", "reply_text")  # kept only for the newest requests
 _SCHEMA = """CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

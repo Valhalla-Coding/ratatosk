@@ -524,3 +524,17 @@ async def test_door_settings_saved_while_running_apply_to_the_next_request(rig, 
     assert (await client.post("/v1/chat/completions", json=picture_request(1))).status == 400
     await (await client.post("/v1/completions", json={"model": "alpha", "prompt": "hi", "max_tokens": 5000})).read()
     assert sent_to_engine(rig, "/v1/completions")[-1]["max_tokens"] == 77
+
+
+async def test_a_door_with_skills_adds_them_to_the_request_and_logs_what_they_cost(rig, aiohttp_client, tmp_path):
+    (tmp_path / "skills" / "brief").mkdir(parents=True)
+    (tmp_path / "skills" / "brief" / "SKILL.md").write_text("---\nname: brief\n---\nAnswer in one sentence.", encoding="utf-8")
+    route = Route(11434, "llm", "plain", skills=["brief"])
+    rig.settings.routes = [route]
+    client = await aiohttp_client(make_llm_app(route, rig.ctx), server_kwargs={"handler_cancellation": True})
+    resp = await client.post("/v1/chat/completions", json={"model": "alpha", "messages": [{"role": "user", "content": "hello"}]})
+    await resp.read()
+    sent = [e for e in rig.log() if e["event"] == "request"][0]["body"]["messages"]
+    assert sent == [{"role": "user", "content": "hello\n\nAnswer in one sentence."}]  # a skill goes last unless it says "position: start"
+    row = rig.db.recent()[0]
+    assert row["skills"] == "brief" and row["skills_tokens"] > 0

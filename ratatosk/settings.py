@@ -19,6 +19,7 @@ class Route:
     address: str = ""  # image doors: where that program listens
     job_paths: list = field(default_factory=list)  # custom backend: POST paths that make a picture
     unload: str = ""  # custom backend: the call that frees its GPU memory, like "POST /unload"
+    skills: list = field(default_factory=list)  # text doors: names of the skills added to every request
 
     def title(self) -> str:
         if self.name:
@@ -61,6 +62,9 @@ class Settings:
     reply_reserve: int = 2048  # context kept free for a reply when sizing the engine; a 32k context halves the text speed here
     mmproj_on_gpu: bool = False  # on the 8 GB GPU the projector costs half the text speed; on the CPU a picture takes longer
     request_defaults: dict = field(default_factory=dict)  # model name or id -> request fields to add when the client left them out
+    skills_budget: int = 600  # tokens the selected skills may add before the Skills window warns
+    github_api_url: str = "https://api.github.com"  # where "add a skill" and the update check look; changed in tests
+    github_raw_url: str = "https://raw.githubusercontent.com"
     update_check: bool = True  # look for new commits on GitHub once a day; the Check now button works either way
     update_repo: str = "Valhalla-Coding/ratatosk"  # owner/name
     priority: list | None = None  # ordered lines, first goes first; None means default_priority(routes), [] means no lines

@@ -7,6 +7,7 @@ from typing import Callable
 import aiohttp
 from aiohttp import web
 
+from ratatosk import skills
 from ratatosk.buckets import BUCKETS, needed_ctx
 from ratatosk.db import Db
 from ratatosk.engine import Engine, EngineError
@@ -204,6 +205,10 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
         refused = apply_allow(body, live().allow, getattr(model, "capabilities", {}).get("reasoning", True))
         if refused:
             return _error(400, refused)
+        injected = None
+        if live().skills:  # skills go in before the prompt is measured, so they count towards the context it needs
+            injected = skills.inject(body, skills.load_selected(skills.skills_dir(ctx.settings.data_dir), live().skills),
+                                     request.path, _prompt_text(body))
         pictures = _count_pictures(body)
         if pictures and model.mmproj is None:
             return _error(400, f"model {model.id!r} cannot read pictures: it has no vision file "
@@ -224,6 +229,12 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
 
         started, status, reply_started = time.monotonic(), "ok", False
         waited, error, content_type, raw = None, None, "", bytearray()  # kept for the request log
+        added = None
+        if injected and injected["names"]:  # what the skills cost this request, for the log
+            added = await ctx.engine.count_tokens(injected["text"])
+            added = skills.estimate_tokens(injected["text"]) if added is None else added
+        if injected and injected["notes"]:
+            error = "skills: " + injected["notes"][0]
 
         async def forward(engine_url: str):
             nonlocal reply_started, waited, content_type
@@ -266,7 +277,8 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
                                client=request.remote, user_agent=request.headers.get("User-Agent", "")[:200],
                                path=request.path, stream=int(bool(body.get("stream"))), max_tokens_asked=asked,
                                max_tokens=capped, queue_seconds=waited, tokens_per_second=speed, error=error,
-                               prompt_text=_clip(text), reply_text=reply or None)
+                               prompt_text=_clip(text), reply_text=reply or None,
+                               skills=", ".join(injected["names"]) if injected and injected["names"] else None, skills_tokens=added)
 
     def default_model():
         return resolve("", ctx.models_provider(), ctx.settings.aliases, ctx.settings.default_model)

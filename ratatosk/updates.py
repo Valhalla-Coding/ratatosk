@@ -17,7 +17,7 @@ class Updates:
     Builds are commits (see build.py), so the question is GitHub's "compare <this commit>...main"."""
 
     def __init__(self, settings: Settings, session: aiohttp.ClientSession, build: str,
-                 api: str = "https://api.github.com"):
+                 api: str | None = None):
         self.settings, self._session, self.build, self._api = settings, session, build, api
         self.result: dict | None = None
 
@@ -32,7 +32,7 @@ class Updates:
             return self._done("unknown", "No GitHub repository is set.")
         if self.build == "dev":
             return self._done("unknown", "This copy does not know which commit it is, so it cannot be compared.")
-        url = f"{self._api}/repos/{repo}/compare/{sha}...main"
+        url = f"{(self._api or self.settings.github_api_url).rstrip('/')}/repos/{repo}/compare/{sha}...main"
         try:
             async with self._session.get(url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=15)) as resp:
                 if resp.status == 404:
