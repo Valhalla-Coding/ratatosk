@@ -208,3 +208,12 @@ async def test_the_connection_test_says_what_is_wrong(rig, aiohttp_server):
     assert sd_404["ok"] is False and "--api" in sd_404["message"]
     assert "Nothing answered" in (await test(address="http://127.0.0.1:1"))["message"]
     assert (await test(backend="bogus"))["ok"] is False
+
+
+def test_a_program_running_in_a_virtualenv_is_named_after_its_folder():
+    from ratatosk.web import label_process
+    assert label_process("/home/me/Apps/Stable Diffusion WebUI Forge - Neo/venv/bin/python3") == "Stable Diffusion WebUI Forge - Neo"
+    assert label_process("/opt/koboldcpp/.venv/bin/python3.13") == "koboldcpp"
+    assert label_process("/usr/bin/python3") == "python3"  # not in a virtualenv: nothing better to say
+    assert label_process("/usr/bin/nautilus") == "nautilus"
+    assert label_process("/home/me/Apps/ComfyUI/venv/bin/python3") == "ComfyUI"

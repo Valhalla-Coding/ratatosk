@@ -62,7 +62,10 @@ def label_process(name: str) -> str:
         return "LM Studio engine"
     if "comfyui" in low:
         return "ComfyUI"
-    return name.rsplit("/", 1)[-1]
+    parts = name.split("/")
+    if re.fullmatch(r"python[\d.]*", parts[-1]) and len(parts) >= 4 and parts[-2] == "bin" and parts[-3] in ("venv", ".venv", "env"):
+        return parts[-4]  # an interpreter in a virtualenv: name it after the project folder, not "python3"
+    return parts[-1]
 
 
 def parse_gpu_processes(text: str) -> list[dict]:
