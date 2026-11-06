@@ -222,6 +222,8 @@ async def test_sd_webui_door_queues_its_pictures_and_frees_and_reports_through_i
     assert ("POST", "/sdapi/v1/unload-checkpoint") in other.calls
     other.busy["jobs"] = 2
     assert await backend.pending() == 2
+    other.busy["jobs"] = -1  # what Forge reports while a job has started but not yet counted its steps
+    assert await backend.pending() == 1
     await backend.interrupt()
     assert ("POST", "/sdapi/v1/interrupt") in other.calls
     assert other.db.recent()[0]["route"] == "7860"

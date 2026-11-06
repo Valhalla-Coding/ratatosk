@@ -8,7 +8,7 @@ from ratatosk.settings import Route
 
 # A backend is only usable if it can give its GPU memory back (`free`): without that a text model could
 # not be started after a picture. It also says how to tell that it is still busy and how to stop it.
-SD_JOBS = ["/sdapi/v1/txt2img", "/sdapi/v1/img2img"]
+SD_JOBS = ["/sdapi/v1/txt2img", "/sdapi/v1/img2img", "/sdapi/v1/extra-single-image", "/sdapi/v1/extra-batch-images"]  # the last two upscale on the GPU
 COMFY_JOBS = ["/prompt", "/api/prompt"]
 HTTP_METHODS = ("GET", "POST", "PUT", "DELETE")
 
@@ -68,7 +68,8 @@ class ImageBackend:
             return await self._comfy().pending()
         if self.kind == "sdwebui":
             state = ((await self._call("GET", "/sdapi/v1/progress?skip_current_image=true")) or {}).get("state") or {}
-            return int(state.get("job_count") or 0)
+            count = int(state.get("job_count") or 0)
+            return 1 if count < 0 else count  # -1 means a job has begun and its size is not known yet
         return 0
 
     async def interrupt(self) -> None:
