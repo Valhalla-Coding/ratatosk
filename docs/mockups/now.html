@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ratatosk: Now tab and logo mockup</title>
+<style>
+  :root { --bg:#14161b; --panel:#1d2027; --line:#2c313b; --text:#e6e8ec; --dim:#8d94a3; --accent:#e8a23c; --good:#5cc08a; --bad:#e0645c; --blue:#6aa7ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:1rem; }
+  h2.sec { font-size:.8rem; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:2rem 0 .6rem; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:.9rem 1rem; margin-bottom:1rem; }
+  .card h3 { margin:0 0 .6rem; font-size:.8rem; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); font-weight:600; display:flex; justify-content:space-between; align-items:center; }
+  .dim { color:var(--dim); } .good { color:var(--good); } .bad { color:var(--bad); }
+  /* logo options */
+  .logos { display:grid; grid-template-columns:repeat(auto-fit, minmax(15rem,1fr)); gap:1rem; }
+  .logo { text-align:center; } .logo svg.big { width:140px; height:140px; } .logo .row { display:flex; gap:1rem; justify-content:center; align-items:center; margin:.6rem 0; }
+  .logo svg.s { width:32px; height:32px; } .logo svg.xs { width:16px; height:16px; }
+  .logo b { display:block; } .logo p { margin:.3rem 0 0; font-size:.85rem; }
+  /* header with logo */
+  .top { display:flex; align-items:center; gap:.7rem; padding:.7rem 1rem; border-bottom:1px solid var(--line); background:var(--bg); }
+  .top svg { width:30px; height:30px; } .top h1 { margin:0; font-size:1.15rem; letter-spacing:.01em; } .top .build { color:var(--dim); font-size:.75rem; margin-left:.2rem; }
+  .tabs { display:flex; margin-left:1rem; } .tabs span { padding:.4rem .8rem; color:var(--dim); border-bottom:2px solid transparent; } .tabs .on { color:var(--text); border-color:var(--accent); }
+  /* gpu */
+  .seg { display:flex; height:16px; border-radius:8px; overflow:hidden; background:var(--line); gap:2px; } .seg i { display:block; height:100%; transition:width .4s; }
+  .legend { display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; margin-top:.6rem; font-size:.85rem; } .legend span { display:inline-flex; align-items:center; gap:.4rem; } .legend i { width:.65rem; height:.65rem; border-radius:3px; display:inline-block; }
+  .big-n { font-size:1.6rem; font-weight:600; font-variant-numeric:tabular-nums; } .big-n small { font-size:.9rem; color:var(--dim); font-weight:400; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:1rem; } .two .card { margin:0; } @media (max-width:760px) { .two { grid-template-columns:1fr; } }
+  .caps { display:flex; gap:.3rem; flex-wrap:wrap; margin-top:.4rem; }
+  .cap { display:inline-flex; align-items:center; font-size:.72rem; padding:.05rem .5rem; border-radius:99px; border:1px solid; }
+  .cap.vision { color:var(--accent); border-color:rgba(232,162,60,.4); } .cap.tools { color:var(--blue); border-color:rgba(106,167,255,.4); } .cap.reasoning { color:var(--good); border-color:rgba(92,192,138,.4); }
+  .dot { display:inline-block; width:.55rem; height:.55rem; border-radius:50%; background:var(--line); margin-right:.45rem; } .dot.busy { background:var(--good); animation:pl 1.4s ease-in-out infinite; } @keyframes pl { 50% { opacity:.3; } }
+  .job { display:flex; align-items:center; gap:.6rem; padding:.45rem .6rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); margin-top:.35rem; }
+  .job .what { flex:1; } .job.run { border-color:rgba(92,192,138,.5); } .job small { color:var(--dim); }
+  .chip { display:inline-block; background:var(--bg); border:1px solid var(--line); border-radius:99px; padding:.05rem .6rem; font-size:.8rem; }
+  .num { display:inline-flex; width:1.4rem; height:1.4rem; border-radius:50%; align-items:center; justify-content:center; background:var(--line); font-size:.75rem; color:var(--dim); }
+  /* recent */
+  .filters { display:flex; gap:.4rem; } .filters button { font:inherit; font-size:.8rem; background:var(--bg); color:var(--dim); border:1px solid var(--line); border-radius:99px; padding:.1rem .7rem; cursor:pointer; text-transform:none; letter-spacing:0; } .filters .on { color:var(--text); border-color:var(--accent); }
+  table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:.45rem .4rem; border-bottom:1px solid var(--line); font-size:.9rem; font-variant-numeric:tabular-nums; } th { color:var(--dim); font-weight:500; }
+  td.n, th.n { text-align:right; }
+  .pill { font-size:.75rem; padding:.05rem .55rem; border-radius:99px; border:1px solid; white-space:nowrap; }
+  .pill.ok { color:var(--good); border-color:rgba(92,192,138,.4); } .pill.err { color:var(--bad); border-color:rgba(224,100,92,.4); } .pill.drop { color:var(--bad); border-color:var(--bad); background:rgba(224,100,92,.1); } .pill.wait { color:var(--dim); border-color:var(--line); }
+  td .who { display:block; font-size:.78rem; color:var(--dim); }
+  tr.exp td { background:var(--bg); } .chev { color:var(--dim); }
+  @media (max-width:760px) { .hide-m { display:none; } }
+  .note { font-size:.85rem; color:var(--dim); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="la" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#262a33"/>
+ <path d="M25 53C6 54 3 26 18 16c8-5 17-1 15 8-1 5-7 6-6 11" fill="none" stroke="#e8a23c" stroke-width="8" stroke-linecap="round"/>
+ <path d="M30 53c-3-12 2-20 10-22l4 5c7 3 8 12 4 17z" fill="#e8a23c"/>
+ <circle cx="43" cy="27" r="9" fill="#e8a23c"/><path d="M37 22l1-11 8 7zM46 20l7-8 1 12z" fill="#e8a23c"/><circle cx="46" cy="26" r="1.8" fill="#262a33"/><circle cx="51.5" cy="29" r="1.6" fill="#262a33"/></symbol>
+<symbol id="lb" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#262a33"/>
+ <path d="M21 52V13h12a11.5 11.5 0 0 1 0 23H21" fill="none" stroke="#e8a23c" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M32 37l12 15" fill="none" stroke="#e8a23c" stroke-width="6.5" stroke-linecap="round"/>
+ <path d="M44 52c9 1 13-6 9-12" fill="none" stroke="#e8a23c" stroke-width="6.5" stroke-linecap="round"/></symbol>
+<symbol id="lc" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#262a33"/>
+ <path d="M22 50V27h-7L26 11l11 16h-7v23z" fill="#e8a23c"/><path d="M42 14v23h-7l11 16 11-16h-7V14z" fill="#5cc08a" transform="translate(-2 0)"/></symbol>
+</defs></svg>
+<main>
+<h2 class="sec">Logo options (pick one, or say what to change)</h2>
+<div class="logos">
+  <div class="card logo">
+    <svg class="big"><use href="#la"/></svg>
+    <div class="row"><svg class="s"><use href="#la"/></svg><svg class="xs"><use href="#la"/></svg></div>
+    <b>A. Squirrel</b><p class="dim">Sitting squirrel with a big curled tail. Friendly, obvious.</p>
+  </div>
+  <div class="card logo">
+    <svg class="big"><use href="#lb"/></svg>
+    <div class="row"><svg class="s"><use href="#lb"/></svg><svg class="xs"><use href="#lb"/></svg></div>
+    <b>B. Tail R</b><p class="dim">An R with a squirrel tail curling off its foot. Clean, works tiny.</p>
+  </div>
+  <div class="card logo">
+    <svg class="big"><use href="#lc"/></svg>
+    <div class="row"><svg class="s"><use href="#lc"/></svg><svg class="xs"><use href="#lc"/></svg></div>
+    <b>C. Messenger arrows</b><p class="dim">Ratatosk runs up and down the world tree carrying messages: one arrow up, one down.</p>
+  </div>
+</div>
+
+<h2 class="sec">Now tab (as it would look in the page)</h2>
+<div class="card" style="padding:0;overflow:hidden">
+  <div class="top">
+    <svg><use href="#lb"/></svg>
+    <h1>Ratatosk</h1><span class="build">build 38 · 7586cbc</span>
+    <div class="tabs"><span class="on">Now</span><span>Settings</span></div>
+  </div>
+  <div style="padding:1rem">
+    <div class="card">
+      <h3>GPU memory <span class="dim" style="text-transform:none;letter-spacing:0;font-weight:400">GTX 1070</span></h3>
+      <div class="big-n">5.9 <small>of 8.0 GB in use</small></div>
+      <div class="seg" role="img" aria-label="GPU memory by program"><i style="width:62%;background:var(--accent)"></i><i style="width:9%;background:var(--blue)"></i><i style="width:3%;background:var(--dim)"></i></div>
+      <div class="legend"><span><i style="background:var(--accent)"></i>Ratatosk's engine 4.9 GB</span><span><i style="background:var(--blue)"></i>ComfyUI 0.7 GB</span><span><i style="background:var(--dim)"></i>other 0.3 GB</span><span class="dim"><i style="background:var(--line)"></i>free 2.1 GB</span></div>
+    </div>
+    <div class="two">
+      <div class="card">
+        <h3>Engine <span><span class="dot busy"></span><span class="good" style="text-transform:none;letter-spacing:0;font-weight:400">loaded</span></span></h3>
+        <b>Qwen3-VL-8B-Instruct-Q4_K_M</b>
+        <div class="dim">16,384 tokens of context · unloads after 30 min idle (24 left)</div>
+        <div class="caps"><span class="cap vision">Vision</span><span class="cap tools">Tool use</span><span class="cap reasoning">Reasoning</span></div>
+      </div>
+      <div class="card">
+        <h3>Queue <span class="dim" style="text-transform:none;letter-spacing:0;font-weight:400">ComfyUI: 0 jobs</span></h3>
+        <div class="job run"><span class="dot busy" style="margin:0"></span><span class="what"><b>Roleplay</b> <small>192.168.1.12 · node-fetch</small></span><small>running 14 s</small></div>
+        <div class="job"><span class="num">1</span><span class="what"><b>General text</b> <small>192.168.1.20 · python-requests</small></span><small>waiting 6 s</small></div>
+        <div class="job"><span class="num">2</span><span class="what"><b>ComfyUI images</b> <small>192.168.1.12</small></span><small>waiting 2 s</small></div>
+        <p class="note" style="margin:.6rem 0 0">Idle shows "Nothing waiting" in the same box, so the card never jumps.</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:1rem">
+      <h3>Recent requests <span class="filters"><button class="on">All</button><button>Errors</button><button>Dropped</button></span></h3>
+      <table>
+        <thead><tr><th></th><th>When</th><th>Door</th><th class="hide-m">Model</th><th class="n">In → out</th><th class="n hide-m">Speed</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td class="chev">›</td><td>just now</td><td>Roleplay<span class="who">192.168.1.12 · node-fetch</span></td><td class="hide-m">Qwen3-VL-8B</td><td class="n">1,842 → 312</td><td class="n hide-m">38.1 tok/s</td><td><span class="pill wait">working</span></td></tr>
+          <tr><td class="chev">›</td><td>2 min ago</td><td>General text<span class="who">192.168.1.20 · python-requests</span></td><td class="hide-m">Qwen3-VL-8B</td><td class="n">512 → 96</td><td class="n hide-m">41.7 tok/s</td><td><span class="pill ok">done</span></td></tr>
+          <tr><td class="chev">›</td><td>9 min ago</td><td>Roleplay<span class="who">192.168.1.12 · node-fetch</span></td><td class="hide-m">Qwen3-VL-8B</td><td class="n">2,310 → 140</td><td class="n hide-m">36.0 tok/s</td><td><span class="pill drop">dropped by Camera</span></td></tr>
+          <tr class="exp"><td class="chev" style="color:var(--accent)">⌄</td><td colspan="6"><span class="dim">Open row: the same Where it came from / How it ran details and the Prompt and Reply text as today, in a panel under the row.</span></td></tr>
+          <tr><td class="chev">›</td><td>31 min ago</td><td>General text<span class="who">192.168.1.20 · python-requests</span></td><td class="hide-m">MythoMax-L2-13B</td><td class="n">0 → 0</td><td class="n hide-m">-</td><td><span class="pill err">error</span></td></tr>
+        </tbody>
+      </table>
+      <p class="note" style="margin:.6rem 0 0">Showing the newest 25. Times say "2 min ago"; hover for the exact time. At phone width Model and Speed fold away.</p>
+    </div>
+  </div>
+</div>
+<p class="note">Changes from today: one picture of who is using the GPU; the engine and queue read as a pair with the same pills and chips as Settings; the queue names the door and the client and shows how long each job has run or waited; recent requests use door names instead of "11434 plain", plain-language statuses, relative times and filter chips; the Ratatosk name sits beside a real logo with a build number you can read at a glance.</p>
+</main>
+</body>
+</html>
