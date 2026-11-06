@@ -81,8 +81,12 @@ class ImageBackend:
 class ImageBackends:
     """All image doors' programs, as the scheduler sees them: any of them may hold GPU memory."""
 
-    def __init__(self, backends: list[ImageBackend]):
-        self.backends = backends
+    def __init__(self, backends: Callable[[], list[ImageBackend]]):
+        self._backends = backends  # asked every time: doors come and go while the service runs
+
+    @property
+    def backends(self) -> list[ImageBackend]:
+        return self._backends()
 
     async def free(self) -> None:
         await asyncio.gather(*(b.free() for b in self.backends), return_exceptions=True)  # one that is down must not stop the rest

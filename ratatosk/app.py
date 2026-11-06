@@ -27,14 +27,17 @@ class Service:
     session: aiohttp.ClientSession
     idle_task: asyncio.Task
     update_task: asyncio.Task
-    runners: list = field(default_factory=list)
+    doors: dict = field(default_factory=dict)  # port -> (what it was built from, its runner)
+    ui_runner: object = None
+    open_doors: object = None  # async callable: make the listening doors match the settings
 
     async def stop(self) -> None:
         for task in (self.idle_task, self.update_task):
             task.cancel()
         await asyncio.gather(self.idle_task, self.update_task, return_exceptions=True)
-        for runner in self.runners:
-            await runner.cleanup()
+        for _, runner in [*self.doors.values(), (None, self.ui_runner)]:
+            if runner:
+                await runner.cleanup()
         await self.engine.stop()
         await self.queue.stop()
         await self.session.close()
@@ -46,24 +49,45 @@ async def start(settings_path: Path) -> Service:
     settings = load_settings(settings_path)
     session = aiohttp.ClientSession()
     queue, engine = GpuQueue(), Engine(settings)
-    # a saved change replaces the Route objects, so each backend looks its door up by port every time
-    backends = {r.port: ImageBackend(lambda port=r.port, first=r: next((x for x in settings.routes if x.port == port), first), session)
-                for r in settings.routes if r.kind == "image"}
-    scheduler = Scheduler(settings, queue, engine, ImageBackends(list(backends.values())))
+    backends: dict = {}  # image door port -> ImageBackend, kept in step with the doors by open_doors
+    scheduler = Scheduler(settings, queue, engine, ImageBackends(lambda: list(backends.values())))
     ctx = AppContext(settings, scheduler, engine, Db(Path(settings.data_dir) / "ratatosk.db", settings.keep_content),
                      lambda: scan([Path(f["path"]) for f in settings.model_folders], settings.mmproj_files), backends,
                      Updates(settings, session, build_id()))
     queue.start()
     loop = asyncio.get_running_loop()
     service = Service(engine, queue, session, loop.create_task(scheduler.idle_loop()), loop.create_task(ctx.updates.loop()))
-    apps = [(r.port, make_llm_app(r, ctx) if r.kind == "llm" else make_image_app(r, ctx)) for r in settings.routes]
-    apps.append((settings.ui_port, make_ui_app(ctx, settings_path)))
-    try:
-        for port, app in apps:
-            runner = web.AppRunner(app, handler_cancellation=True)  # a client that disconnects cancels its job
+    built_from = lambda r: (r.kind, r.profile, r.backend, tuple(r.job_paths))  # a change in any of these needs a new listener
+
+    async def open_doors() -> None:
+        """Close doors that are gone or changed and open new ones, so a saved door works at once."""
+        wanted = {r.port: r for r in settings.routes}
+        for port, (made, runner) in list(service.doors.items()):
+            if port not in wanted or made != built_from(wanted[port]):
+                del service.doors[port]
+                backends.pop(port, None)
+                await runner.cleanup()
+        for port, r in wanted.items():
+            if port in service.doors:
+                continue
+            if r.kind == "image":  # a saved change replaces the Route objects, so the backend looks its door up by port each time
+                backends[port] = ImageBackend(lambda port=port, first=r: next((x for x in settings.routes if x.port == port), first), session)
+            runner = web.AppRunner(make_llm_app(r, ctx) if r.kind == "llm" else make_image_app(r, ctx), handler_cancellation=True)  # a client that disconnects cancels its job
             await runner.setup()
-            service.runners.append(runner)
-            await web.TCPSite(runner, "0.0.0.0", port).start()
+            try:
+                await web.TCPSite(runner, "0.0.0.0", port).start()
+            except BaseException:
+                backends.pop(port, None)
+                await runner.cleanup()
+                raise
+            service.doors[port] = (built_from(r), runner)
+
+    service.open_doors = ctx.open_doors = open_doors
+    try:
+        await open_doors()
+        service.ui_runner = web.AppRunner(make_ui_app(ctx, settings_path), handler_cancellation=True)
+        await service.ui_runner.setup()
+        await web.TCPSite(service.ui_runner, "0.0.0.0", settings.ui_port).start()
     except BaseException:
         await service.stop()
         raise

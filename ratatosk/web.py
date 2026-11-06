@@ -270,9 +270,21 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
             validate_ports({**asdict(ctx.settings), **data})
         except ValueError as exc:
             return web.json_response({"error": str(exc)}, status=400)
-        candidate = settings_from_dict({**asdict(ctx.settings), **data})
-        for f in fields(Settings):
-            setattr(ctx.settings, f.name, getattr(candidate, f.name))
+        before = asdict(ctx.settings)
+
+        def apply(values: dict) -> None:
+            candidate = settings_from_dict(values)
+            for f in fields(Settings):
+                setattr(ctx.settings, f.name, getattr(candidate, f.name))
+
+        apply({**before, **data})
+        if ctx.open_doors:
+            try:
+                await ctx.open_doors()
+            except OSError as exc:  # a port another program holds: put everything back as it was
+                apply(before)
+                await ctx.open_doors()
+                return web.json_response({"error": f"a door could not be opened: {exc.strerror or exc}"}, status=400)
         save_settings(ctx.settings, settings_path)
         return web.json_response(asdict(ctx.settings))
 

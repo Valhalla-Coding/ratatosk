@@ -57,7 +57,6 @@ function changes() {
         const a = S.routes[i], b = o.routes[i];
         if (same(a, b)) continue;
         out.n++;
-        if (!a || !b || a.port !== b.port || a.kind !== b.kind || a.profile !== b.profile || a.backend !== b.backend || !same(a.job_paths, b.job_paths)) out.service = true;  // a new purpose is only picked up by a restart
       }
     } else if (!same(S[k], o[k])) {
       out.n++;

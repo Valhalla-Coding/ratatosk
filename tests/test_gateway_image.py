@@ -241,5 +241,5 @@ async def test_a_text_job_after_a_picture_frees_every_image_program(other):
     route = Route(7860, "image", backend="sdwebui", address=other.address)
     dead = ImageBackend(lambda: Route(1, "image", backend="comfyui", address="http://127.0.0.1:1"), other.session)
     live = ImageBackend(lambda: route, other.session)
-    await ImageBackends([dead, live]).free()  # the unreachable one does not stop the other
+    await ImageBackends(lambda: [dead, live]).free()  # the unreachable one does not stop the other
     assert ("POST", "/sdapi/v1/unload-checkpoint") in other.calls
