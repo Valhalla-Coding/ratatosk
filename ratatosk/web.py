@@ -310,5 +310,5 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_static("/static/", Path(__file__).parent / "static")
     app.router.add_get("/api/settings", get_settings)
     app.router.add_put("/api/settings", put_settings)
-    modelstore.add_routes(app, ctx, settings_path)
+    modelstore.add_routes(app, ctx, settings_path, gpu_reader)
     return app

@@ -49,5 +49,5 @@ def make_app(state: HfState) -> web.Application:
 
     app = web.Application()
     app.router.add_get("/api/models/{owner}/{repo}/tree/main", tree)
-    app.router.add_route("*", "/{owner}/{repo}/resolve/main/{file}", resolve)
+    app.router.add_route("*", "/{owner}/{repo}/resolve/main/{file:.+}", resolve)
     return app

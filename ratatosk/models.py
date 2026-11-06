@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -13,6 +14,10 @@ class Model:
     folder: Path
     mmproj: Path | None = None  # the vision file that lets the model read pictures
     capabilities: dict = field(default_factory=dict, compare=False)  # vision, tools, reasoning; empty when not read
+    shards: tuple = field(default=(), compare=False)  # every file of a model stored in parts; empty for a single file
+
+
+SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)  # name-00001-of-00004.gguf
 
 
 def _vision_file(model_path: Path, override: str | None) -> Path | None:
@@ -40,9 +45,15 @@ def scan(folders: list[Path], mmproj_files: dict | None = None) -> list[Model]:
         for p in sorted(folder.rglob("*.gguf")):
             if "mmproj" in p.name.lower():
                 continue
-            st, vision = p.stat(), _vision_file(p, (mmproj_files or {}).get(p.stem.lower()))
+            part = SHARD.match(p.name)
+            if part and part[2] != "00001":
+                continue  # a later part of a model stored in pieces; the first part stands for all of them
+            name = part[1] if part else p.stem
+            parts = tuple(sorted(f for f in p.parent.iterdir() if (m := SHARD.match(f.name)) and (m[1], m[3]) == (part[1], part[3]))) if part else ()
+            st, vision = p.stat(), _vision_file(p, (mmproj_files or {}).get(name.lower()))
             caps = dict(_template_caps(str(p), st.st_mtime_ns, st.st_size, vision is not None))
-            found.append(Model(p.stem.lower(), p, st.st_size, folder, vision, caps))
+            size = sum(f.stat().st_size for f in parts) if parts else st.st_size
+            found.append(Model(name.lower(), p, size, folder, vision, caps, parts))
     return found
 
 

@@ -337,22 +337,40 @@ async function findFiles() {
   found = data;
   if (!data.files.length) { out.replaceChildren(el("span", { className: "dim", textContent: "No .gguf files in " + data.repo })); return; }
   const vision = data.vision[0], withVision = el("input", { type: "checkbox", checked: true });
-  const rows = data.files.map((f, i) => el("label", { className: "pick" }, el("input", { type: "radio", name: "pick-file", value: f.file, checked: i === 0 }), ` ${f.file} `, el("span", { className: "dim", textContent: gb(f.size) })));
-  const go = el("button", { type: "button", className: "act", textContent: "Download" });
+  const chosen = new Set(data.files.filter(f => f.recommended).map(f => f.file));  // a click on a row toggles it
+  const go = el("button", { type: "button", className: "act" });
+  const refreshGo = () => {
+    const picked = data.files.filter(f => chosen.has(f.file)), total = picked.reduce((n, f) => n + f.size, 0);
+    go.textContent = picked.length ? `Download selected (${picked.length}, ${gb(total)})` : "Download selected";
+    go.disabled = !picked.length;
+  };
+  const verdict = f => f.fit.state === "gpu" ? ["fits on the GPU", "ok"] : f.fit.state === "ram" ? ["about " + gb(f.fit.ram_bytes) + " in RAM", "warn"] : ["too big for this machine", "err"];
+  const rows = data.files.map(f => {
+    const box = el("input", { type: "checkbox", checked: chosen.has(f.file), ariaLabel: f.name });
+    box.onchange = () => { box.checked ? chosen.add(f.file) : chosen.delete(f.file); refreshGo(); };
+    const [text, kind] = verdict(f);
+    return el("label", { className: "pick row" }, box,
+      el("span", { className: "what" }, f.name, f.parts > 1 ? el("span", { className: "dim", textContent: ` (${f.parts} parts)` }) : null),
+      el("span", { className: "dim", textContent: gb(f.size) }), el("span", { className: "pill " + kind, textContent: text }),
+      f.recommended ? el("span", { className: "pill rec", textContent: "recommended" }) : null);
+  });
+  const hw = data.hardware, mem = hw.vram ? `${gb(hw.vram)} of GPU memory` : "no GPU found", ram = hw.ram ? `, ${gb(hw.ram)} of RAM free` : "";
   go.onclick = async () => {
-    const file = out.querySelector("input[name=pick-file]:checked").value;
-    const res2 = await fetch("/api/models/download", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: data.repo, file, ...(vision && withVision.checked ? { vision: vision.file } : {}) }) });
+    const picks = data.files.filter(f => chosen.has(f.file)).map(f => f.files);
+    const res2 = await fetch("/api/models/download", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo: data.repo, picks, ...(vision && withVision.checked ? { vision: vision.file } : {}) }) });
     if (!res2.ok) { document.getElementById("dl-box").replaceChildren(el("span", { className: "err", textContent: (await res2.json()).error })); return; }
     out.replaceChildren(); pollDownloads();
   };
-  out.replaceChildren(el("div", { className: "dim", textContent: data.repo }), ...rows, vision ? el("label", { className: "pick" }, withVision, ` Also download its vision file (${vision.file}, ${gb(vision.size)})`) : null, go);
+  refreshGo();
+  out.replaceChildren(el("div", { className: "dim", textContent: data.repo + " · this machine has " + mem + ram + ". The labels are estimates; the engine makes the real split." }), ...rows,
+    vision ? el("label", { className: "pick" }, withVision, ` Also download its vision file (${vision.file}, ${gb(vision.size)})`) : null, go);
 }
 
 async function pollDownloads() {
   clearTimeout(pollTimer);
   downloads = await (await fetch("/api/models/downloads")).json();
-  document.getElementById("dl-box").replaceChildren(...downloads.slice(-3).map(d => el("div", { className: "dl" },
-    `${d.repo}/${d.file}: `, d.status === "running" ? Math.round(100 * d.done / Math.max(1, d.total)) + "% of " + gb(d.total)
+  document.getElementById("dl-box").replaceChildren(...downloads.slice(-6).map(d => el("div", { className: "dl" },
+    `${d.repo}/${d.file}: `, d.status === "queued" ? "waiting for its turn" : d.status === "running" ? Math.round(100 * d.done / Math.max(1, d.total)) + "% of " + gb(d.total)
       : d.status === "done" ? "done" : el("span", { className: "err", textContent: "failed (" + d.error + "), choose it again to resume" }))));
   if (downloads.some(d => d.status === "running")) pollTimer = setTimeout(pollDownloads, 1000);
   else if (downloads.length) loadModels();
