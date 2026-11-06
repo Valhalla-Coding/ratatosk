@@ -210,3 +210,32 @@ async def test_image_wait_exceeded_raises_gpubusy(rig):
     gate.set()
     await long_job
     assert await s.run_llm(P_LLM, MODEL, 5000, ok) == "ok:http://engine"
+
+
+async def test_an_image_job_frees_the_other_image_programs_but_not_its_own():
+    from ratatosk.imagebackend import ImageBackends
+
+    class Program:
+        def __init__(self, name, calls):
+            self.name, self.calls = name, calls
+
+        async def free(self):
+            self.calls.append(("free", self.name))
+
+        async def pending(self):
+            return 0
+
+    calls = []
+    comfy, forge = Program("comfy", calls), Program("forge", calls)
+    queue = GpuQueue()
+    queue.start()
+    try:
+        scheduler = Scheduler(Settings(), queue, FakeEngine(calls), ImageBackends(lambda: [comfy, forge]), poll_seconds=0.01)
+
+        async def draw():
+            calls.append(("draw",))
+
+        await scheduler.run_image(draw, backend=forge)
+        assert calls == [("free", "comfy"), ("draw",)]  # ComfyUI let go before Forge started; Forge was left alone
+    finally:
+        await queue.stop()

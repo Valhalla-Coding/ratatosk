@@ -92,6 +92,10 @@ class ImageBackends:
     async def free(self) -> None:
         await asyncio.gather(*(b.free() for b in self.backends), return_exceptions=True)  # one that is down must not stop the rest
 
+    async def free_others(self, keep: "ImageBackend") -> None:
+        """Before `keep` draws: every other image program gives its GPU memory back."""
+        await asyncio.gather(*(b.free() for b in self.backends if b is not keep), return_exceptions=True)
+
     async def pending(self) -> int:
         counts = await asyncio.gather(*(b.pending() for b in self.backends), return_exceptions=True)
         return sum(c for c in counts if isinstance(c, int))

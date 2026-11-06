@@ -74,6 +74,9 @@ class Scheduler:
             started.set()
             if self.engine.pid is not None:
                 await self.engine.stop()
+            free_others = getattr(self.images, "free_others", None)
+            if free_others:  # another image program may be holding the memory this one needs
+                await free_others(backend)
             self.last_kind = "image"
             try:
                 return await handler()
