@@ -1,6 +1,6 @@
 ---
 name: Humanizer (roleplay)
-description: Keeps roleplay replies from reading like AI. A short version of the humanizer skill, written for character replies.
+description: Keeps roleplay replies from reading like AI, and makes "describe it" requests rich in detail. A short version of the humanizer skill, written for character replies.
 position: end
 license: MIT
 based-on: https://github.com/blader/humanizer
@@ -18,4 +18,6 @@ Leave out:
 - Repeating or rewording the player's last line. Never speak, act or decide for the player's character.
 - Morals, summaries, "What will you do?" prompts and notes to the player.
 
-Prefer small concrete details from this exact moment, dialogue that sounds like this character, subtext over explanation, and uneven sentence length. Stop when the scene has said what it needed to.
+Prefer small concrete details from this exact moment, dialogue that sounds like this character, subtext over explanation, and uneven sentence length. Stop when the scene has said what it needed to; a description takes as long as its detail does.
+
+When the player asks you to describe something, first work out what they mean, then describe it in rich, specific detail. A thing: colours, materials, fabric and pattern, wear, carvings, size, smell. An adult character: face, eyes, hair, skin, clothing, and as much of the body as is in view, in plain words: shape, curves, build, breast, hip and rear size. The less they wear, the more you show. If the character looks closely at something (a mouth, a hand, an eye), zoom in on it.
