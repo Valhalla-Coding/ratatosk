@@ -3,12 +3,14 @@ from pathlib import Path
 
 import aiohttp
 import pytest
+from aiohttp import web
 
 from ratatosk.comfy import Comfy
 from ratatosk.db import Db
-from ratatosk.gateway_comfy import make_comfy_app
+from ratatosk.gateway_image import make_image_app
 from ratatosk.gateway_llm import AppContext
 from ratatosk.gpuqueue import P_LLM, GpuQueue
+from ratatosk.imagebackend import ImageBackend
 from ratatosk.models import Model
 from ratatosk.scheduler import Scheduler
 from ratatosk.settings import Route, Settings
@@ -38,13 +40,15 @@ class FakeEngine:
 async def rig(aiohttp_server, aiohttp_client, tmp_path):
     state = ComfyState()
     fake = await aiohttp_server(make_app(state))
-    settings = Settings(comfy_url=str(fake.make_url("")).rstrip("/"), image_wait_seconds=5)
+    address = str(fake.make_url("")).rstrip("/")
+    route = Route(8188, "image", backend="comfyui", address=address)
+    settings = Settings(routes=[route], image_wait_seconds=5)
     session = aiohttp.ClientSession()
     queue = GpuQueue()
     queue.start()
     engine = FakeEngine()
-    comfy = Comfy(settings.comfy_url, session, settle_poll=0.05)
-    scheduler = Scheduler(settings, queue, engine, comfy, poll_seconds=0.05)
+    backend = ImageBackend(lambda: route, session, settle_poll=0.05)
+    scheduler = Scheduler(settings, queue, engine, backend, poll_seconds=0.05)
 
     class Rig:
         pass
@@ -52,8 +56,8 @@ async def rig(aiohttp_server, aiohttp_client, tmp_path):
     r = Rig()
     r.state, r.settings, r.scheduler, r.engine = state, settings, scheduler, engine
     r.db = Db(tmp_path / "t.db")
-    ctx = AppContext(settings, scheduler, engine, db=r.db, models_provider=lambda: [])
-    r.client = await aiohttp_client(make_comfy_app(Route(8188, "comfy"), ctx))
+    ctx = AppContext(settings, scheduler, engine, db=r.db, models_provider=lambda: [], backends={8188: backend})
+    r.client = await aiohttp_client(make_image_app(route, ctx))
 
     async def hold_gpu(gate):
         async def slow(url):
@@ -162,3 +166,80 @@ async def test_an_image_request_that_never_got_the_gpu_is_logged_as_an_error(rig
     assert row["status"] == "error" and "busy" in row["error"].lower()
     gate.set()
     await llm
+
+
+# ---- other programs: a Stable Diffusion WebUI door and a custom one, each with an unload call
+
+@pytest.fixture
+async def other(aiohttp_server, aiohttp_client, tmp_path):
+    calls, busy = [], {"jobs": 0}
+
+    async def record(request):
+        calls.append((request.method, request.path))
+        return web.json_response({"images": ["x"]})
+
+    async def progress(request):
+        calls.append((request.method, request.path))
+        return web.json_response({"state": {"job_count": busy["jobs"]}})
+
+    fake = web.Application()
+    fake.router.add_post("/sdapi/v1/txt2img", record)
+    fake.router.add_post("/sdapi/v1/unload-checkpoint", record)
+    fake.router.add_post("/sdapi/v1/interrupt", record)
+    fake.router.add_get("/sdapi/v1/progress", progress)
+    fake.router.add_post("/make", record)
+    fake.router.add_post("/unload", record)
+    server = await aiohttp_server(fake)
+    address = str(server.make_url("")).rstrip("/")
+    session = aiohttp.ClientSession()
+    queue = GpuQueue()
+    queue.start()
+
+    class Rig:
+        pass
+
+    r = Rig()
+    r.calls, r.busy, r.queue, r.db, r.session, r.address, r.aiohttp_client = calls, busy, queue, Db(tmp_path / "o.db"), session, address, aiohttp_client
+
+    async def door(route):
+        settings = Settings(routes=[route], image_wait_seconds=5)
+        backend = ImageBackend(lambda: route, session)
+        scheduler = Scheduler(settings, queue, FakeEngine(), backend, poll_seconds=0.05)
+        ctx = AppContext(settings, scheduler, scheduler.engine, db=r.db, models_provider=lambda: [], backends={route.port: backend})
+        return await aiohttp_client(make_image_app(route, ctx)), backend
+
+    r.door = door
+    yield r
+    await queue.stop()
+    await session.close()
+
+
+async def test_sd_webui_door_queues_its_pictures_and_frees_and_reports_through_its_own_calls(other):
+    client, backend = await other.door(Route(7860, "image", backend="sdwebui", address=other.address))
+    resp = await client.post("/sdapi/v1/txt2img", json={"prompt": "a cat"})
+    assert resp.status == 200 and ("POST", "/sdapi/v1/txt2img") in other.calls
+    await backend.free()
+    assert ("POST", "/sdapi/v1/unload-checkpoint") in other.calls
+    other.busy["jobs"] = 2
+    assert await backend.pending() == 2
+    await backend.interrupt()
+    assert ("POST", "/sdapi/v1/interrupt") in other.calls
+    assert other.db.recent()[0]["route"] == "7860"
+
+
+async def test_custom_door_uses_the_job_paths_and_unload_call_it_was_given(other):
+    route = Route(9000, "image", backend="custom", address=other.address, job_paths=["/make"], unload="POST /unload")
+    client, backend = await other.door(route)
+    assert (await client.post("/make", json={})).status == 200
+    await backend.free()
+    assert other.calls == [("POST", "/make"), ("POST", "/unload")]
+    assert await backend.pending() == 0
+
+
+async def test_a_text_job_after_a_picture_frees_every_image_program(other):
+    from ratatosk.imagebackend import ImageBackends
+    route = Route(7860, "image", backend="sdwebui", address=other.address)
+    dead = ImageBackend(lambda: Route(1, "image", backend="comfyui", address="http://127.0.0.1:1"), other.session)
+    live = ImageBackend(lambda: route, other.session)
+    await ImageBackends([dead, live]).free()  # the unreachable one does not stop the other
+    assert ("POST", "/sdapi/v1/unload-checkpoint") in other.calls

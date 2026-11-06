@@ -50,7 +50,7 @@ async def rig(tmp_path, aiohttp_client, aiohttp_server):
 
     r = Rig()
     r.settings, r.engine, r.models, r.hf, r.path = settings, engine, models, hf_state, tmp_path / "settings.json"
-    r.client = await aiohttp_client(make_ui_app(ctx, FakeComfy(), r.path, gpu_reader=fake_gpu))
+    r.client = await aiohttp_client(make_ui_app(ctx, r.path, gpu_reader=fake_gpu))
     yield r
     await queue.stop()
 

@@ -21,7 +21,7 @@ def can_connect(port) -> bool:
 async def test_start_binds_all_ports_and_stop_shuts_everything_down(tmp_path):
     ports = [free_port() for _ in range(4)]
     settings = Settings(
-        routes=[Route(ports[0], "llm", "plain"), Route(ports[1], "llm", "rp"), Route(ports[2], "comfy", "plain")],
+        routes=[Route(ports[0], "llm", "plain"), Route(ports[1], "llm", "rp"), Route(ports[2], "image", backend="comfyui", address="http://127.0.0.1:1")],
         ui_port=ports[3], data_dir=str(tmp_path), model_folders=[{"path": str(tmp_path / "none"), "label": "x"}])
     save_settings(settings, tmp_path / "settings.json")
     service = await start(tmp_path / "settings.json")

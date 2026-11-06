@@ -8,16 +8,16 @@ from typing import Awaitable, Callable
 from aiohttp import web
 
 from ratatosk.build import build_id
-from ratatosk.comfy import Comfy
+from ratatosk.imagebackend import parse_call
 from ratatosk import modelstore
 from ratatosk.gateway_llm import AppContext
-from ratatosk.settings import Settings, save_settings, settings_from_dict
+from ratatosk.settings import IMAGE_BACKENDS, Settings, save_settings, settings_from_dict
 
 INT_FIELDS = ("ui_port", "engine_port", "max_tokens_cap", "max_tokens_cap_plain", "idle_minutes", "reserve_gb", "image_wait_seconds", "threads",
               "keep_content", "image_max_tokens", "reply_reserve")
-STR_FIELDS = ("comfy_url", "engine_dir", "default_model", "data_dir", "hf_base_url")
+STR_FIELDS = ("engine_dir", "default_model", "data_dir", "hf_base_url")
 PORT_FIELDS = ("ui_port", "engine_port")
-KINDS, PROFILES = ("llm", "comfy"), ("plain", "rp")
+KINDS, PROFILES = ("llm", "image"), ("plain", "rp")
 FEATURES = ("vision", "reasoning", "tools")
 
 
@@ -94,6 +94,23 @@ async def read_gpu() -> dict | None:
     return gpu
 
 
+def _validate_image_route(route: dict) -> None:
+    if not isinstance(route.get("name", ""), str):
+        raise ValueError("a door's name must be text")
+    if route["kind"] != "image":
+        return
+    if route.get("backend") not in IMAGE_BACKENDS:
+        raise ValueError(f"an image door needs a program: one of {sorted(IMAGE_BACKENDS)}")
+    address = route.get("address")
+    if not (isinstance(address, str) and address.startswith(("http://", "https://"))):
+        raise ValueError("an image door needs the address of its program, starting with http:// or https://")
+    if route["backend"] == "custom":
+        paths = route.get("job_paths")
+        if not (isinstance(paths, list) and paths and all(isinstance(p, str) and p.startswith("/") for p in paths)):
+            raise ValueError("a custom image program needs the paths that make a picture, each starting with /")
+        parse_call(route.get("unload") or "")  # it must be able to free its memory, or it cannot share the GPU
+
+
 def _is_port(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 65535
 
@@ -132,6 +149,7 @@ def validate_settings(data) -> None:
         limit = route.get("max_tokens")
         if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
             raise ValueError("a door's longest reply must be a positive whole number")
+        _validate_image_route(route)
         allow = route.get("allow", {})
         if not (isinstance(allow, dict) and set(allow) <= set(FEATURES) and all(isinstance(v, bool) for v in allow.values())):
             raise ValueError(f"allow must map {FEATURES} to true or false")
@@ -157,19 +175,22 @@ def validate_ports(effective: dict) -> None:
         raise ValueError(f"ports below 1024 need root and cannot be used: {low}")
 
 
-def make_ui_app(ctx: AppContext, comfy: Comfy, settings_path: Path,
+def make_ui_app(ctx: AppContext, settings_path: Path,
                 gpu_reader: Callable[[], Awaitable[dict | None]] = read_gpu) -> web.Application:
     async def status(_):
         loaded = ctx.engine.loaded
-        try:
-            pending = await comfy.pending()
-        except Exception:  # ComfyUI down or restarting
-            pending = None
+        images = {}
+        for port, backend in ctx.backends.items():
+            try:
+                pending = await backend.pending()
+            except Exception:  # the program is down or restarting
+                pending = None
+            images[str(port)] = {"name": backend.route.title(), "pending": pending}
         return web.json_response({
             "build": build_id(),
             "queue": ctx.scheduler.queue.snapshot(),
             "engine": engine_info(loaded) if loaded else None,
-            "comfy_pending": pending,
+            "images": images,
             "gpu": await gpu_reader(),
             "recent": ctx.db.recent(20),
             "doors": self_doors(),
@@ -184,7 +205,7 @@ def make_ui_app(ctx: AppContext, comfy: Comfy, settings_path: Path,
 
     def self_doors():
         activity, busy = ctx.db.door_activity(), ctx.scheduler.queue.running_door()
-        return {str(r.port): {"name": "ComfyUI images" if r.kind == "comfy" else "Roleplay" if r.profile == "rp" else "General text",
+        return {str(r.port): {"name": r.title(),
                               "today": activity.get(str(r.port), {}).get("today", 0),
                               "last_seen": activity.get(str(r.port), {}).get("last_seen"), "busy": busy == r.port}
                 for r in ctx.settings.routes}

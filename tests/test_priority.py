@@ -2,7 +2,7 @@ from ratatosk.gpuqueue import P_TUNE
 from ratatosk.priority import Rank, rank_for
 from ratatosk.settings import Route
 
-PLAIN, RP, COMFY = Route(11434, "llm", "plain"), Route(11435, "llm", "rp"), Route(8188, "comfy")
+PLAIN, RP, COMFY = Route(11434, "llm", "plain"), Route(11435, "llm", "rp"), Route(8188, "image", backend="comfyui", address="http://x")
 
 
 def test_first_matching_line_wins():

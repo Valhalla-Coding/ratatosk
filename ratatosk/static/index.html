@@ -215,14 +215,14 @@ function drawQueue(d) {
   if (!jobs.length) box.append(el("span", { className: "dim", textContent: "Nothing running or waiting." }));
   let waiting = 0;
   for (const j of jobs) {
-    const door = (d.doors || {})[j.door] ? d.doors[j.door].name : j.name === "image" ? "ComfyUI images" : j.name.replace(/^llm:/, "");
+    const door = (d.doors || {})[j.door] ? d.doors[j.door].name : j.name === "image" ? "Images" : j.name.replace(/^llm:/, "");
     const run = j.state === "running";
     box.append(el("div", { className: "job" + (run ? " run" : "") },
       run ? el("i", { className: "dot busy", style: "margin:0" }) : el("span", { className: "num", textContent: ++waiting }),
       el("span", { className: "what" }, el("b", { textContent: door }), " ", el("small", { textContent: j.who })),
       el("small", { textContent: (run ? "running " : "waiting ") + secs(j.seconds) })));
   }
-  $("comfy").textContent = d.comfy_pending === null ? "ComfyUI: not reachable" : "ComfyUI: " + d.comfy_pending + (d.comfy_pending === 1 ? " job" : " jobs");
+  $("comfy").textContent = Object.values(d.images || {}).map(i => i.name.replace(/ images$/, "") + ": " + (i.pending === null ? "not reachable" : i.pending + (i.pending === 1 ? " job" : " jobs"))).join(" · ");
 }
 
 function cell(tr, text, cls) { const c = document.createElement("td"); c.textContent = text; if (cls) c.className = cls; tr.appendChild(c); return c; }

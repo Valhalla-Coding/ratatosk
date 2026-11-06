@@ -4,13 +4,26 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 
+IMAGE_BACKENDS = {"comfyui": "ComfyUI", "sdwebui": "Stable Diffusion WebUI", "custom": "Custom"}  # each one can unload its model
+
+
 @dataclass
 class Route:
     port: int
-    kind: str  # "llm" or "comfy"
+    kind: str  # "llm" or "image"
     profile: str = "plain"  # "plain" or "rp"
     max_tokens: int | None = None  # longest reply on this door; None falls back to the old per-purpose caps
     allow: dict = field(default_factory=lambda: {"vision": True, "reasoning": True, "tools": True})
+    name: str = ""  # shown instead of the default name
+    backend: str = ""  # image doors: a key of IMAGE_BACKENDS
+    address: str = ""  # image doors: where that program listens
+    job_paths: list = field(default_factory=list)  # custom backend: POST paths that make a picture
+    unload: str = ""  # custom backend: the call that frees its GPU memory, like "POST /unload"
+
+    def title(self) -> str:
+        if self.name:
+            return self.name
+        return f"{IMAGE_BACKENDS.get(self.backend, 'Image')} images" if self.kind == "image" else "Roleplay" if self.profile == "rp" else "General text"
 
 
 def default_priority(routes: list["Route"]) -> list[dict]:
@@ -20,7 +33,7 @@ def default_priority(routes: list["Route"]) -> list[dict]:
 
 
 def _default_routes() -> list[Route]:
-    return [Route(11434, "llm", "plain"), Route(11435, "llm", "rp"), Route(8188, "comfy", "plain")]
+    return [Route(11434, "llm", "plain"), Route(11435, "llm", "rp"), Route(8188, "image", backend="comfyui", address="http://127.0.0.1:8189")]
 
 
 @dataclass
@@ -29,7 +42,6 @@ class Settings:
     ui_port: int = 5960
     hf_base_url: str = "https://huggingface.co"  # where "add a model" looks; changed in tests
     engine_port: int = 8081
-    comfy_url: str = "http://127.0.0.1:8189"
     engine_dir: str = field(default_factory=lambda: str(Path.home() / "ratatosk" / "engine"))
     threads: int = field(default_factory=lambda: max(1, (os.cpu_count() or 2) // 2))
     model_folders: list[dict] = field(
@@ -70,7 +82,9 @@ def settings_from_dict(data: dict) -> Settings:
     kwargs = {k: v for k, v in data.items() if k in known and k != "routes"}
     if "routes" in data:
         route_keys = {f.name for f in fields(Route)}
-        kwargs["routes"] = [Route(**{k: v for k, v in r.items() if k in route_keys}) for r in data["routes"]]
+        legacy = data.get("comfy_url", "http://127.0.0.1:8189")  # before every image door had its own address
+        old = lambda r: {**r, "kind": "image", "backend": "comfyui", "address": r.get("address") or legacy} if r.get("kind") == "comfy" else r
+        kwargs["routes"] = [Route(**{k: v for k, v in old(r).items() if k in route_keys}) for r in data["routes"]]
     return Settings(**kwargs)
 
 

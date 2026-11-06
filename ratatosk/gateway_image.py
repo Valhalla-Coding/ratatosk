@@ -21,12 +21,12 @@ def _clean(headers) -> dict:
     return {k: v for k, v in headers.items() if k.lower() not in HOP_BY_HOP}
 
 
-def make_comfy_app(route: Route, ctx: AppContext) -> web.Application:
-    def base() -> str:
-        return ctx.settings.comfy_url.rstrip("/")
+def make_image_app(route: Route, ctx: AppContext) -> web.Application:
+    backend = ctx.backends[route.port]
+    base = backend.base
 
     async def start_session(app):
-        app[SESSION] = aiohttp.ClientSession(auto_decompress=False)  # pass compressed bodies through untouched
+        app[SESSION] = aiohttp.ClientSession(auto_decompress=False, timeout=aiohttp.ClientTimeout(total=None))  # compressed bodies pass untouched; a picture may take minutes
 
     async def close_session(app):
         await app[SESSION].close()
@@ -40,14 +40,19 @@ def make_comfy_app(route: Route, ctx: AppContext) -> web.Application:
         async def forward():
             nonlocal waited, status, error
             waited = time.monotonic() - started  # the wait for the GPU, including stopping the text engine
-            async with request.app[SESSION].post(base() + request.path_qs, data=body, headers=headers) as up:
-                if up.status >= 400:
-                    status, error = "error", f"ComfyUI answered {up.status}"
-                return web.Response(body=await up.read(), status=up.status, headers=_clean(up.headers))
+            try:
+                async with request.app[SESSION].post(base() + request.path_qs, data=body, headers=headers) as up:
+                    if up.status >= 400:
+                        status, error = "error", f"{route.title()} answered {up.status}"
+                    return web.Response(body=await up.read(), status=up.status, headers=_clean(up.headers))
+            except asyncio.CancelledError:
+                if backend.blocking:  # the program is still drawing for a caller that is gone, or was pushed aside
+                    await asyncio.shield(backend.interrupt())
+                raise
 
         try:
             rank = rank_request(ctx.settings, route, request.remote, request.headers.get("User-Agent", ""))
-            return await ctx.scheduler.run_image(forward, rank)
+            return await ctx.scheduler.run_image(forward, rank, backend)
         except GpuBusy as exc:
             status, error = "error", f"GPU busy: {exc}"
             return web.json_response({"error": error}, status=503)
@@ -55,7 +60,7 @@ def make_comfy_app(route: Route, ctx: AppContext) -> web.Application:
             status, error = "dropped", str(exc)
             return web.json_response({"error": error}, status=503)
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            status, error = "error", f"ComfyUI did not answer: {exc}"
+            status, error = "error", f"{route.title()} did not answer: {exc}"
             return web.json_response({"error": error}, status=502)
         except asyncio.CancelledError:
             status, error = "cancelled", "the client disconnected"
@@ -102,7 +107,7 @@ def make_comfy_app(route: Route, ctx: AppContext) -> web.Application:
     app = web.Application(client_max_size=MAX_BODY)
     app.on_startup.append(start_session)
     app.on_cleanup.append(close_session)
-    app.router.add_post("/prompt", prompt)
-    app.router.add_post("/api/prompt", prompt)
+    for path in backend.job_paths():  # a path that is not listed here just passes through
+        app.router.add_post(path, prompt)
     app.router.add_route("*", "/{tail:.*}", passthrough)
     return app

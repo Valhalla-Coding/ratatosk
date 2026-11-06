@@ -2,10 +2,10 @@
 
 # Ratatosk
 
-Traffic control for one GPU. Ratatosk sits in front of [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` (text and vision) and [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (images) and lets several programs share a single graphics card without stepping on each other.
+Traffic control for one GPU. Ratatosk sits in front of [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` (text and vision) and an image program such as [ComfyUI](https://github.com/comfyanonymous/ComfyUI) (images) and lets several programs share a single graphics card without stepping on each other.
 
 - **One queue, your order.** Requests wait in turn. A priority list says who goes first, by client address, program or door, and a "drop everything" line can cut in front of a running job.
-- **Models swap themselves.** The right model is loaded when a request needs it, and the GPU is freed for ComfyUI when an image is next, and back again afterwards.
+- **Models swap themselves.** The right model is loaded when a request needs it, and the GPU is freed for the image program when a picture is next, and back again afterwards.
 - **Speaks the common APIs.** OpenAI chat, completions and Responses, Anthropic Messages, and llama.cpp's own `/completion`, `/infill`, `/tokenize` and friends. Which API a request speaks is read from its path; no per-port setting.
 - **Reads what a model can do.** Vision, tool use and reasoning are detected from the model itself and shown in the UI. Each door can switch any of them off.
 - **Manages models.** Names a model answers to, delete, and add one by pasting a Hugging Face link.
@@ -18,7 +18,7 @@ Status: early. Built and used on one machine (Ubuntu, GTX 1070 8 GB). Expect rou
 - Linux with an NVIDIA GPU (the memory handling reads `nvidia-smi`)
 - Python 3.11 or newer
 - A CUDA build of `llama-server` from llama.cpp, in the layout described in `docs/idun-notes.md`
-- ComfyUI, if you want images. Run it on a different port than the one Ratatosk listens on for ComfyUI (default: ComfyUI on 8189, Ratatosk on 8188)
+- An image program, if you want pictures. Run it on a different port than the door Ratatosk opens for it (default: ComfyUI on 8189, Ratatosk on 8188). See [Image programs](#image-programs)
 - GGUF models in a folder Ratatosk can read
 
 ## Run it
@@ -30,7 +30,7 @@ venv/bin/python -m ratatosk --config data/settings.json
 
 Open `http://<this machine>:5960`. Settings are stored in `data/settings.json` and edited from the Settings tab. `deploy/ratatosk.service` runs it as a systemd user service.
 
-Default doors: `11434` general text, `11435` roleplay (goes first, short replies), `8188` ComfyUI. Point your apps at those. The UI shows each door's address with a copy button.
+Default doors: `11434` general text, `11435` roleplay (goes first, short replies), `8188` ComfyUI images. Point your apps at those. The UI shows each door's address with a copy button.
 
 ## Tests
 
@@ -39,7 +39,7 @@ python -m pip install -e ".[dev]"
 python -m pytest
 ```
 
-The tests use a fake `llama-server` and a fake ComfyUI, so no GPU is needed.
+The tests use a fake `llama-server` and fake image programs, so no GPU is needed.
 
 ## More
 
@@ -51,3 +51,17 @@ The tests use a fake `llama-server` and a fake ComfyUI, so no GPU is needed.
 ## License
 
 MIT, see `LICENSE`.
+
+## Image programs
+
+An image door is a port plus the program behind it. Each door can have its own name, program and address, so ComfyUI and a Stable Diffusion WebUI can sit behind the same queue.
+
+A program has to be able to **unload its model**. Ratatosk frees the GPU for text by telling the image program to drop what it holds, and cannot share the card with one that has no way to do that. Supported:
+
+| Program | Pictures made by | Unload | Busy check |
+|---|---|---|---|
+| ComfyUI | `POST /prompt` | `POST /free` | `/queue` |
+| Stable Diffusion WebUI (AUTOMATIC1111; Forge is untested) | `POST /sdapi/v1/txt2img`, `/img2img` | `POST /sdapi/v1/unload-checkpoint` | `/sdapi/v1/progress` |
+| Custom | the paths you list | the call you give, like `POST /unload` | none (the door is free once the picture call returns) |
+
+A custom door is refused unless it names an unload call. Everything else a program serves (its web page, model lists, uploads) passes straight through.

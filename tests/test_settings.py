@@ -8,11 +8,11 @@ def test_defaults(tmp_path):
     assert [(r.port, r.kind, r.profile) for r in s.routes] == [
         (11434, "llm", "plain"),
         (11435, "llm", "rp"),
-        (8188, "comfy", "plain"),
+        (8188, "image", "plain"),
     ]
     assert s.ui_port == 5960
     assert s.engine_port == 8081
-    assert s.comfy_url == "http://127.0.0.1:8189"
+    assert (s.routes[2].backend, s.routes[2].address) == ("comfyui", "http://127.0.0.1:8189")
     assert s.max_tokens_cap == 1024
     assert s.idle_minutes == 30
     assert s.reserve_gb == 5
@@ -54,3 +54,11 @@ def test_default_priority_matches_the_old_order(tmp_path):
     assert s.rules() == default_priority(s.routes) == [{"door": 11435}, {"door": 11434}, {"door": 8188}]
     s.priority = []  # an empty list means "no lines", not "use the default"
     assert s.rules() == []
+
+
+def test_an_old_comfy_door_becomes_an_image_door_with_the_old_global_address(tmp_path):
+    path = tmp_path / "s.json"
+    path.write_text(json.dumps({"comfy_url": "http://10.0.0.5:8199", "routes": [{"port": 8188, "kind": "comfy", "profile": "plain"}]}))
+    [route] = load_settings(path).routes
+    assert (route.kind, route.backend, route.address) == ("image", "comfyui", "http://10.0.0.5:8199")
+    assert route.title() == "ComfyUI images"

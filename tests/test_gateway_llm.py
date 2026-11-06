@@ -44,7 +44,7 @@ async def rig(tmp_path, monkeypatch):
     r = Rig()
     r.settings, r.models, r.engine, r.queue = settings, models, engine, queue
     r.db = Db(tmp_path / "r.db")
-    r.scheduler = Scheduler(settings, queue, engine, comfy=None)
+    r.scheduler = Scheduler(settings, queue, engine, images=None)
     r.ctx = AppContext(settings, r.scheduler, engine, r.db, lambda: r.models)
     r.log = lambda: [json.loads(line) for line in (tmp_path / "fake.log").read_text().splitlines()] \
         if (tmp_path / "fake.log").exists() else []
@@ -477,7 +477,7 @@ async def test_without_a_priority_list_the_old_order_stands(rig, aiohttp_client)
     from ratatosk.priority import rank_request
     assert rank_request(rig.settings, Route(11435, "llm", "rp"), "1.1.1.1", "").priority < rank_request(
         rig.settings, Route(11434, "llm", "plain"), "1.1.1.1", "").priority < rank_request(
-        rig.settings, Route(8188, "comfy"), "1.1.1.1", "").priority
+        rig.settings, Route(8188, "image", backend="comfyui", address="http://x"), "1.1.1.1", "").priority
 
 
 async def client_allowing(aiohttp_client, rig, **allow):

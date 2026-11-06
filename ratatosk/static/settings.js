@@ -7,9 +7,11 @@ const el = (tag, props = {}, ...kids) => {
 };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clone = o => JSON.parse(JSON.stringify(o));
-const PURPOSES = [["General text (apps, tools)", "llm", "plain"], ["Roleplay: goes first, short replies", "llm", "rp"], ["ComfyUI images", "comfy", "plain"]];
-const SHORT = ["General text", "Roleplay", "ComfyUI images"];
-const purposeOf = r => r.kind === "comfy" ? 2 : r.profile === "rp" ? 1 : 0;
+const PURPOSES = [["General text (apps, tools)", "llm", "plain"], ["Roleplay: goes first, short replies", "llm", "rp"], ["Images (a program that draws pictures)", "image", "plain"]];
+// Each image program can free the GPU memory it holds; that is what lets text and pictures share one card.
+const BACKENDS = { comfyui: ["ComfyUI", 8188], sdwebui: ["Stable Diffusion WebUI", 7860], custom: ["Custom", null] };
+const purposeOf = r => r.kind === "image" ? 2 : r.profile === "rp" ? 1 : 0;
+const doorTitle = r => r.name || (r.kind === "image" ? (BACKENDS[r.backend]?.[0] ?? "Image") + " images" : r.profile === "rp" ? "Roleplay" : "General text");
 const SERVICE = new Set(["ui_port", "data_dir"]), ENGINE = new Set(["threads", "engine_dir", "engine_port"]);
 const FEATURES = [["vision", "Vision"], ["reasoning", "Reasoning"], ["tools", "Tool use"]];
 
@@ -54,7 +56,7 @@ function changes() {
         const a = S.routes[i], b = o.routes[i];
         if (same(a, b)) continue;
         out.n++;
-        if (!a || !b || a.port !== b.port || a.kind !== b.kind || a.profile !== b.profile) out.service = true;  // a new purpose is only picked up by a restart
+        if (!a || !b || a.port !== b.port || a.kind !== b.kind || a.profile !== b.profile || a.backend !== b.backend || !same(a.job_paths, b.job_paths)) out.service = true;  // a new purpose is only picked up by a restart
       }
     } else if (!same(S[k], o[k])) {
       out.n++;
@@ -75,13 +77,12 @@ function updateBar() {
 
 // ---------- doors
 function doorRow(r, i) {
-  const comfy = r.kind === "comfy", open = openDoors.has(i);
-  const label = el("b"), port = el("span", { className: "dim" }), chip = el("span", { className: "warnchip", textContent: "not the usual 8188", hidden: true });
+  const image = r.kind === "image", open = openDoors.has(i);
+  const label = el("b"), port = el("span", { className: "dim" }), chip = el("span", { className: "warnchip", textContent: "not the usual port", hidden: true });
   const url = el("b", { className: "p" });
   const refresh = () => {
-    const c = r.kind === "comfy";
-    label.textContent = SHORT[purposeOf(r)]; port.textContent = "port " + r.port; url.textContent = r.port;
-    chip.hidden = !(c && r.port !== 8188);
+    label.textContent = doorTitle(r); port.textContent = "port " + r.port; url.textContent = r.port;
+    chip.hidden = !(r.kind === "image" && BACKENDS[r.backend]?.[1] && r.port !== BACKENDS[r.backend][1]);
   };
   const chev = withIcon(ICON.chev, "button", { type: "button", className: "chev", ariaLabel: "Show settings for this door", onclick: () => { open ? openDoors.delete(i) : openDoors.add(i); drawDoors(); } });
   chev.setAttribute("aria-expanded", String(open));
@@ -106,6 +107,7 @@ function doorRow(r, i) {
   purpose.onchange = () => {
     const [, kind, profile] = PURPOSES[+purpose.value];
     r.kind = kind; r.profile = profile;
+    if (kind === "image") { r.backend = r.backend || "comfyui"; r.address = r.address || "http://127.0.0.1:8189"; }
     if (kind === "llm") { r.max_tokens = profile === "rp" ? 1024 : 8192; r.allow = r.allow || { vision: true, reasoning: true, tools: true }; }
     drawDoors(); drawPriority(); updateBar();
   };
@@ -127,12 +129,30 @@ function doorRow(r, i) {
     if (S.priority) S.priority = S.priority.filter(l => l.door !== r.port);
     openDoors.clear(); drawDoors(); drawPriority(); updateBar();
   };
+  const nameIn = el("input", { type: "text", value: r.name || "", placeholder: doorTitle({ ...r, name: "" }), ariaLabel: "Name" });
+  nameIn.oninput = () => { r.name = nameIn.value.trim(); refresh(); drawPriority(); updateBar(); };
+  const field = (key, label, props = {}) => {
+    const input = el("input", { type: "text", value: r[key] ?? "", ...props });
+    input.oninput = () => { r[key] = input.value.trim(); updateBar(); };
+    return el("label", {}, el("span", { textContent: label }), input);
+  };
+  const program = el("select", { ariaLabel: "Program" }, Object.entries(BACKENDS).map(([key, b]) => new Option(b[0], key, false, key === r.backend)));
+  program.onchange = () => { r.backend = program.value; if (r.backend !== "custom") { r.job_paths = []; r.unload = ""; } refresh(); drawDoors(); updateBar(); };
+  const usual = BACKENDS[r.backend]?.[1];
+  const imageFields = !image ? [] : [
+    el("label", {}, el("span", { textContent: "Program" }), program),
+    field("address", "Its address", { placeholder: "http://127.0.0.1:8189" }),
+    r.backend === "custom" ? field("unload", "Call that frees its memory", { placeholder: "POST /unload" }) : null,
+    r.backend === "custom" ? el("label", {}, el("span", { textContent: "Calls that make a picture" }),
+      Object.assign(el("input", { type: "text", value: (r.job_paths || []).join(", "), placeholder: "/generate, /edit" }), { oninput(e) { r.job_paths = e.target.value.split(",").map(x => x.trim()).filter(Boolean); updateBar(); } })) : null,
+    el("p", { className: "note comfynote", textContent: (usual ? "Apps expect " + BACKENDS[r.backend][0] + " on " + usual + ". " : "") + "The program itself must listen somewhere else (the address above), so this door can queue its pictures and free its memory when text needs the GPU." })];
   const panel = el("div", { className: "panel" },
+    el("label", {}, el("span", { textContent: "Name" }), nameIn),
     el("label", {}, el("span", { textContent: "Port" }), portIn),
     el("label", {}, el("span", { textContent: "What it is for" }), purpose),
-    comfy ? null : el("label", {}, el("span", { textContent: "Longest reply" }), el("span", { className: "inl" }, reply, " tokens ", words)),
-    comfy ? null : feats,
-    comfy ? el("p", { className: "note comfynote", textContent: "Apps expect ComfyUI on 8188. The real ComfyUI must use another port (now " + S.comfy_url.replace(/^.*:(\d+).*$/, "$1") + ", under Advanced)." }) : null,
+    ...imageFields,
+    image ? null : el("label", {}, el("span", { textContent: "Longest reply" }), el("span", { className: "inl" }, reply, " tokens ", words)),
+    image ? null : feats,
     remove);
   return [main, el("tr", { className: "detail" }, el("td"), el("td", { colSpan: 4 }, panel))];
 }
@@ -161,7 +181,7 @@ function addDoor() {
 
 // ---------- priority list
 const lineName = line => line.label || (line.door !== undefined
-  ? (() => { const r = S.routes.find(x => x.port === line.door); return (r ? SHORT[purposeOf(r)] : "Door") + " door"; })()
+  ? (() => { const r = S.routes.find(x => x.port === line.door); return (r ? doorTitle(r) : "Door") + " door"; })()
   : (line.agent ? line.agent.split(/[\s\/]/)[0] + " · " : "") + line.client);
 const lineDetail = line => line.door !== undefined ? "port " + line.door : (line.agent ? line.client + " · " + line.agent.slice(0, 40) : "any program");
 let dragFrom = null;
@@ -348,7 +368,7 @@ function drawFields() {
     numField("Most one picture may cost", "image_max_tokens", "tokens"));
   document.getElementById("hist-fields").replaceChildren(numField("Keep prompts and replies for the newest", "keep_content", "requests", "Older ones keep their numbers but lose their text."));
   document.getElementById("adv-fields").replaceChildren(
-    textField("ComfyUI address", "comfy_url"), numField("Engine port", "engine_port"), textField("Engine folder", "engine_dir"),
+    numField("Engine port", "engine_port"), textField("Engine folder", "engine_dir"),
     numField("Settings page port", "ui_port"), textField("Data folder", "data_dir"));
   const folders = document.getElementById("folder-list"); folders.replaceChildren();
   S.model_folders.forEach((f, i) => {

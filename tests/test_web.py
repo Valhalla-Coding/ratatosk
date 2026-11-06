@@ -20,6 +20,11 @@ class FakeComfy:
         return 0
 
 
+class FakeBackend(FakeComfy):
+    def __init__(self, route):
+        self.route = route
+
+
 async def fake_gpu():
     return {"used_mb": 100, "total_mb": 8192}
 
@@ -30,7 +35,8 @@ async def rig(tmp_path, aiohttp_client):
     queue = GpuQueue()
     queue.start()
     engine, comfy = FakeEngine(), FakeComfy()
-    ctx = AppContext(settings, Scheduler(settings, queue, engine, comfy), engine, Db(tmp_path / "r.db"), lambda: [])
+    ctx = AppContext(settings, Scheduler(settings, queue, engine, comfy), engine, Db(tmp_path / "r.db"), lambda: [],
+                     {8188: FakeBackend(settings.routes[2])})
     path = tmp_path / "settings.json"
 
     class Rig:
@@ -38,19 +44,20 @@ async def rig(tmp_path, aiohttp_client):
 
     r = Rig()
     r.settings, r.engine, r.path, r.db = settings, engine, path, ctx.db
-    r.client = await aiohttp_client(make_ui_app(ctx, comfy, path, gpu_reader=fake_gpu))
+    r.client = await aiohttp_client(make_ui_app(ctx, path, gpu_reader=fake_gpu))
     yield r
     await queue.stop()
 
 
 async def test_status_shape(rig):
     data = await (await rig.client.get("/api/status")).json()
-    assert set(data) == {"build", "queue", "engine", "comfy_pending", "gpu", "recent", "doors"}
+    assert set(data) == {"build", "queue", "engine", "images", "gpu", "recent", "doors"}
     assert isinstance(data["build"], str) and data["build"]
     assert data["doors"]["11434"].items() >= {"today": 0, "last_seen": None, "busy": False}.items()
     assert data["doors"]["11434"]["name"] in {"General text", "Roleplay", "ComfyUI images"}
+    assert data["doors"]["8188"]["name"] == "ComfyUI images" and data["images"] == {"8188": {"name": "ComfyUI images", "pending": 0}}
     assert data["queue"] == {"running": None, "pending": [], "jobs": []}
-    assert data["engine"] is None and data["comfy_pending"] == 0
+    assert data["engine"] is None and True
     assert data["gpu"] == {"used_mb": 100, "total_mb": 8192}
     rig.engine.loaded = (Path("/m/a.gguf"), 16384)
     engine = (await (await rig.client.get("/api/status")).json())["engine"]
@@ -71,7 +78,11 @@ async def test_settings_put_persists_and_rejects_bad_input(rig):
 
 
 @pytest.mark.parametrize("change", [
-    {"routes": [{"port": 11434, "kind": "llm"}, {"port": 11434, "kind": "comfy"}]},  # the same port twice
+    {"routes": [{"port": 11434, "kind": "llm"}, {"port": 11434, "kind": "image", "backend": "comfyui", "address": "http://x"}]},  # the same port twice
+    {"routes": [{"port": 9000, "kind": "image", "backend": "bogus", "address": "http://x"}]},  # a program Ratatosk does not know
+    {"routes": [{"port": 9000, "kind": "image", "backend": "comfyui", "address": "x"}]},  # no usable address
+    {"routes": [{"port": 9000, "kind": "image", "backend": "custom", "address": "http://x", "job_paths": ["/make"]}]},  # nothing to free its memory with
+    {"routes": [{"port": 9000, "kind": "image", "backend": "custom", "address": "http://x", "unload": "POST /u"}]},  # no picture calls named
     {"routes": [{"port": 5960, "kind": "llm"}]},  # a route on the UI's own port
     {"routes": [{"port": 8081, "kind": "llm"}]},  # a route on the engine's port
     {"routes": [{"port": 80, "kind": "llm"}]},  # a privileged port the service cannot bind

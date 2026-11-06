@@ -1,7 +1,7 @@
 import asyncio
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 import aiohttp
@@ -27,6 +27,7 @@ class AppContext:
     engine: Engine
     db: Db
     models_provider: Callable[[], list[Model]]
+    backends: dict = field(default_factory=dict)  # image door port -> ImageBackend
 
 
 PICTURE_TYPES = ("image_url", "input_image", "image")  # OpenAI chat, OpenAI Responses, Anthropic

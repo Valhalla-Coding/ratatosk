@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from ratatosk.buckets import BUCKETS, pick_bucket
-from ratatosk.comfy import Comfy
 from ratatosk.engine import Engine
 from ratatosk.gpuqueue import P_IMAGE, P_LLM, GpuQueue, Job
 from ratatosk.models import Model
@@ -26,11 +25,11 @@ def _as_rank(value: "Rank | int") -> Rank:
 class Scheduler:
     """Decides what has to move out of GPU memory before the next job runs."""
 
-    def __init__(self, settings: Settings, queue: GpuQueue, engine: Engine, comfy: Comfy,
+    def __init__(self, settings: Settings, queue: GpuQueue, engine: Engine, images: Any,
                  clock: Callable[[], float] = time.monotonic, poll_seconds: float = 1.0):
-        self.settings, self.queue, self.engine, self.comfy = settings, queue, engine, comfy
+        self.settings, self.queue, self.engine, self.images = settings, queue, engine, images  # images: free(), and pending() / interrupt() as the default backend
         self.clock, self.poll_seconds = clock, poll_seconds
-        # At start ComfyUI may still hold memory from before, so the first text job frees it.
+        # At start an image program may still hold memory from before, so the first text job frees it.
         self.last_kind: str | None = "image"
         self._recent: list[tuple[float, int]] = []
         self._last_activity = clock()
@@ -49,8 +48,8 @@ class Scheduler:
                 raise ValueError("the needed context is larger than the largest bucket")
             if self.last_kind == "image":
                 try:
-                    await self.comfy.free()
-                except Exception:  # ponytail: ComfyUI down or busy; carry on, a failed engine start will say if memory is short
+                    await self.images.free()
+                except Exception:  # ponytail: an image program down or busy; carry on, a failed engine start will say if memory is short
                     pass
             try:
                 await self.engine.ensure(Path(model.path), bucket, model.mmproj)
@@ -66,8 +65,9 @@ class Scheduler:
 
         return await self.queue.submit(Job(f"llm:{model.id}", rank.priority, run, preempt=rank.preempt, owner=rank.label, door=rank.door, who=rank.who))
 
-    async def run_image(self, handler: Callable[[], Awaitable[Any]], rank: "Rank | int" = P_IMAGE) -> Any:
-        rank = _as_rank(rank)
+    async def run_image(self, handler: Callable[[], Awaitable[Any]], rank: "Rank | int" = P_IMAGE, backend: Any = None) -> Any:
+        """`backend` is the image door's program (anything with pending() and interrupt()); without one, `self.images` stands in."""
+        rank, backend = _as_rank(rank), backend or self.images
         started = asyncio.Event()
 
         async def run():
@@ -82,11 +82,11 @@ class Scheduler:
 
         async def after():
             deadline = self.clock() + IMAGE_HOLD_MAX_SECONDS
-            while await self.comfy.pending() > 0 and self.clock() < deadline:
+            while await backend.pending() > 0 and self.clock() < deadline:
                 await asyncio.sleep(self.poll_seconds)
             self._last_activity = self.clock()
 
-        job = Job("image", rank.priority, run, after, preempt=rank.preempt, owner=rank.label, door=rank.door, who=rank.who, on_preempt=lambda: self.comfy.interrupt())
+        job = Job("image", rank.priority, run, after, preempt=rank.preempt, owner=rank.label, door=rank.door, who=rank.who, on_preempt=lambda: backend.interrupt())
         task = asyncio.ensure_future(self.queue.submit(job))
         try:
             try:
