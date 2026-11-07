@@ -181,9 +181,8 @@ def test_build_id_is_a_short_commit_and_date_or_dev():
 
 
 async def test_update_settings_are_validated_and_the_check_endpoint_answers(rig):
-    assert (await rig.client.put("/api/settings", json={"update_repo": "not a repo"})).status == 400
     assert (await rig.client.put("/api/settings", json={"update_check": "yes"})).status == 400
-    assert (await rig.client.put("/api/settings", json={"update_repo": "me/mine", "update_check": False})).status == 200
+    assert (await rig.client.put("/api/settings", json={"update_check": False})).status == 200
     assert await (await rig.client.get("/api/update")).json() == {}
 
 

@@ -1,5 +1,7 @@
 import asyncio
+import os
 import signal
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +32,7 @@ class Service:
     update_task: asyncio.Task
     doors: dict = field(default_factory=dict)  # port -> (what it was built from, its runner)
     ui_runner: object = None
+    restart: asyncio.Event = field(default_factory=asyncio.Event)  # set after an update
     open_doors: object = None  # async callable: make the listening doors match the settings
 
     async def stop(self) -> None:
@@ -86,6 +89,7 @@ async def start(settings_path: Path) -> Service:
             service.doors[port] = (built_from(r), runner)
 
     service.open_doors = ctx.open_doors = open_doors
+    ctx.restart = service.restart.set
     try:
         await open_doors()
         service.ui_runner = web.AppRunner(make_ui_app(ctx, settings_path), handler_cancellation=True)
@@ -106,6 +110,8 @@ async def run(settings_path: Path) -> None:
     except NotImplementedError:  # Windows: Ctrl+C raises KeyboardInterrupt instead
         pass
     try:
-        await stop.wait()
+        await asyncio.wait([asyncio.ensure_future(stop.wait()), asyncio.ensure_future(service.restart.wait())], return_when=asyncio.FIRST_COMPLETED)
     finally:
         await service.stop()
+    if service.restart.is_set():  # the new code is installed: start it in place of this process
+        os.execv(sys.executable, [sys.executable, "-m", "ratatosk", "--config", str(settings_path)])

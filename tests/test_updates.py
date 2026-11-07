@@ -57,8 +57,7 @@ async def test_a_local_build_that_is_ahead_of_github_is_not_an_update(github):
     assert (await check(github))["state"] == "newer"
 
 
-async def test_no_repository_or_no_build_makes_no_request(github):
-    assert (await check(github, update_repo=""))["state"] == "unknown"
+async def test_no_build_id_makes_no_request(github):
     assert (await check(github, build="dev"))["state"] == "unknown"
     assert github["asked"] == []
 
@@ -66,3 +65,40 @@ async def test_no_repository_or_no_build_makes_no_request(github):
 async def test_github_being_down_is_an_error(github):
     github["url"] = "http://127.0.0.1:1"
     assert (await check(github))["state"] == "error"
+
+
+def git(*args, cwd):
+    import subprocess
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True)
+
+
+async def test_apply_pulls_new_commits_into_a_checkout_and_reinstalls(tmp_path):
+    import sys
+    origin, mine = tmp_path / "origin", tmp_path / "mine"
+    origin.mkdir()
+    git("init", "-b", "main", cwd=origin)
+    (origin / "pyproject.toml").write_text("x")
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "one", cwd=origin)
+    git("clone", str(origin), str(mine), cwd=tmp_path)
+    (origin / "new.txt").write_text("new")
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "two", cwd=origin)
+    marker = tmp_path / "reinstalled"
+    async with aiohttp.ClientSession() as session:
+        updates = Updates(Settings(), session, "abc1234", root=mine, reinstall=[sys.executable, "-c", f"open({str(marker)!r}, 'w')"])
+        await updates.apply()
+    assert (mine / "new.txt").exists() and marker.exists()
+
+
+async def test_apply_refuses_without_a_checkout_and_when_the_pull_cannot_fast_forward(tmp_path, monkeypatch):
+    from ratatosk import updates as module
+    from ratatosk.updates import UpdateError
+    monkeypatch.setattr(module, "checkout_root", lambda: None)
+    async with aiohttp.ClientSession() as session:
+        with pytest.raises(UpdateError, match="not installed from a git checkout"):
+            await Updates(Settings(), session, "abc1234", root=None).apply()
+        updates = Updates(Settings(), session, "abc1234", root=tmp_path)  # an empty folder: git has nothing to pull
+        assert updates.root == tmp_path
+        with pytest.raises(UpdateError, match="git pull failed"):
+            await updates.apply()

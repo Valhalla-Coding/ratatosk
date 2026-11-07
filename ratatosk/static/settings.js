@@ -561,10 +561,24 @@ function checkField(label, key, hint) {
 }
 
 let upd = {};
+function updateButton() {
+  const btn = el("button", { type: "button", className: "act", textContent: "Update now", disabled: !upd.can_apply });
+  btn.onclick = async () => {
+    if (!confirm("Update now? Ratatosk downloads the new version and restarts, which takes a few seconds.")) return;
+    btn.disabled = true; btn.textContent = "Updating…";
+    const res = await fetch("/api/update/apply", { method: "POST" });
+    if (!res.ok) { btn.textContent = "Update now"; btn.disabled = false; alert((await res.json()).error); return; }
+    btn.textContent = "Restarting…";
+    for (let i = 0; i < 60; i++) {  // wait for the new process to answer, then reload onto the new page
+      await new Promise(r => setTimeout(r, 1500));
+      try { if ((await fetch("/api/status")).ok && i > 1) return location.reload(); } catch (e) { /* still restarting */ }
+    }
+  };
+  return btn;
+}
 function drawUpdates() {
-  const saved = JSON.parse(S0).update_repo, box = document.getElementById("upd-box");
-  const check = el("button", { type: "button", className: "small", textContent: "Check now", disabled: S.update_repo !== saved || !saved,
-    title: S.update_repo !== saved ? "Save the new repository first" : "" });
+  const box = document.getElementById("upd-box");
+  const check = el("button", { type: "button", className: "small", textContent: "Check now" });
   check.onclick = async () => {
     check.disabled = true; check.textContent = "Checking…";
     const res = await fetch("/api/update/check", { method: "POST" }); upd = res.ok ? await res.json() : { state: "error", message: "The check failed." };
@@ -574,13 +588,13 @@ function drawUpdates() {
   box.replaceChildren(
     el("p", { className: upd.state === "available" ? "good" : upd.state === "error" ? "err" : "" }, upd.message || "Not checked yet since the service started."),
     ...(l ? [el("p", { className: "dim" }, "Newest: ", el("a", { href: l.url, target: "_blank", rel: "noopener", textContent: l.sha }), " " + l.date + " · " + l.title)] : []),
-    el("p", { className: "dim" }, "This copy: build " + (upd.build || document.getElementById("build").textContent.replace(/^build /, "")) + (upd.checked ? " · checked " + ago(upd.checked) : ""), " "), check);
+    el("p", { className: "dim" }, "This copy: build " + (upd.build || document.getElementById("build").textContent.replace(/^build /, "")) + (upd.checked ? " · checked " + ago(upd.checked) : ""), " "), check,
+    ...(upd.state === "available" ? [" ", updateButton(), upd.can_apply ? null : el("p", { className: "dim", textContent: "This copy was not installed from a git checkout, so it cannot update itself: download the newest version from GitHub and run the installer again." })] : []));
 }
 
 function drawFields() {
   document.getElementById("upd-fields").replaceChildren(
-    checkField("Look for updates once a day", "update_check", "Asks GitHub only; nothing about your setup is sent."),
-    textField("GitHub repository", "update_repo", "Written owner/name."));
+    checkField("Look for updates once a day", "update_check", "Asks GitHub only; nothing about your setup is sent."));
   drawUpdates();
   document.getElementById("gpu-fields").replaceChildren(
     numField("Unload the model when idle for", "idle_minutes", "minutes", "Frees the GPU for images."),

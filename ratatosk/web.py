@@ -10,11 +10,11 @@ import aiohttp
 from aiohttp import web
 
 from ratatosk.build import build_id
+from ratatosk.updates import UpdateError
 from ratatosk.engine import NO_WINDOW
 from ratatosk.imagebackend import ImageBackend, parse_call
 from ratatosk import modelstore, skills, skillstore, tuner
 from ratatosk.gateway_llm import AppContext
-from ratatosk.updates import REPO_PATTERN
 from ratatosk.settings import IMAGE_BACKENDS, Settings, save_settings, settings_from_dict
 
 INT_FIELDS = ("ui_port", "engine_port", "max_tokens_cap", "max_tokens_cap_plain", "idle_minutes", "reserve_gb", "image_wait_seconds", "skills_budget", "threads",
@@ -141,8 +141,6 @@ def validate_settings(data) -> None:
             raise ValueError(f"{key} must be true or false")
     if "tuned_off" in data and not (isinstance(data["tuned_off"], list) and all(isinstance(x, str) for x in data["tuned_off"])):
         raise ValueError("tuned_off must be a list of model ids")
-    if "update_repo" in data and not (isinstance(data["update_repo"], str) and (data["update_repo"] == "" or REPO_PATTERN.match(data["update_repo"]))):
-        raise ValueError("update_repo must look like owner/name")
     if "request_defaults" in data and not (isinstance(data["request_defaults"], dict) and all(
             isinstance(k, str) and isinstance(v, dict) for k, v in data["request_defaults"].items())):
         raise ValueError("request_defaults must map a model name to an object of request fields")
@@ -239,6 +237,18 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     async def update_check(_):
         return web.json_response(await ctx.updates.check())
 
+    async def update_apply(_):
+        """Pull the newest code, reinstall, and restart. Refused while a request or benchmark is running."""
+        snap = ctx.scheduler.queue.snapshot()
+        if snap["running"] is not None or snap["pending"] or (ctx.tuner and ctx.tuner.running()):
+            return web.json_response({"error": "Ratatosk is busy with a request or a benchmark. Try again when it is quiet."}, status=409)
+        try:
+            await ctx.updates.apply()
+        except UpdateError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        asyncio.get_running_loop().call_later(1, ctx.restart)  # after this answer has gone out
+        return web.json_response({"restarting": True})
+
     async def test_image_door(request: web.Request):
         """Is the program there, and does it answer the way its kind needs? Nothing is unloaded or started."""
         try:
@@ -314,6 +324,7 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_post("/api/doors/test", test_image_door)
     app.router.add_get("/api/update", update_state)
     app.router.add_post("/api/update/check", update_check)
+    app.router.add_post("/api/update/apply", update_apply)
     app.router.add_post("/api/history/clear-text", clear_text)
     app.router.add_static("/static/", Path(__file__).parent / "static")
     app.router.add_get("/api/settings", get_settings)
