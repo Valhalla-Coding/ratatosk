@@ -93,7 +93,7 @@ A custom door is refused unless it names an unload call. Everything else a progr
 
 Settings has an Updates section. Once a day (and whenever you press Check now) Ratatosk asks GitHub whether the `main` branch of this project has commits your copy does not, using the commit id shown next to the name in the header. If so, the header says "update available" and Settings shows how many commits and the newest one. The only thing sent is the request to `api.github.com`; switch the daily check off in the same section. The repository it looks at is fixed in the code, not a setting.
 
-**Update now** appears when there is an update and this copy was installed with the installer from a git checkout. It runs `git pull --ff-only` in that folder (a local change makes it stop instead of overwriting), reinstalls, and restarts Ratatosk in place; the page reloads when it is back. It refuses while a request or benchmark is running. A copy that is not a git checkout (a zip download, say) shows how to update by hand instead: download the newest version and run the installer again.
+**Update now** replaces Check now once there is an update. A copy installed from a git checkout runs `git pull --ff-only` there (a local change makes it stop instead of overwriting); any other copy downloads the newest code from GitHub. Either way it reinstalls into its own virtualenv and restarts in place, with a progress bar (downloading, installing, restarting); the page reloads when Ratatosk is back, and a failure is shown with its reason. It refuses while a request or benchmark is running.
 
 ## Skills
 

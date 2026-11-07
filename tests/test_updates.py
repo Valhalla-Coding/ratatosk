@@ -17,6 +17,11 @@ async def github(aiohttp_server):
 
     app = web.Application()
     app.router.add_get("/repos/{owner}/{name}/compare/{spec}", compare)
+
+    async def tarball(request):
+        return web.Response(body=state.get("tarball", b""), status=state.get("tarball_status", 200))
+
+    app.router.add_get("/repos/{owner}/{name}/tarball/main", tarball)
     state["server"] = await aiohttp_server(app)
     state["url"] = str(state["server"].make_url("")).rstrip("/")
     return state
@@ -85,20 +90,44 @@ async def test_apply_pulls_new_commits_into_a_checkout_and_reinstalls(tmp_path):
     git("add", ".", cwd=origin)
     git("commit", "-m", "two", cwd=origin)
     marker = tmp_path / "reinstalled"
+    reinstall = lambda folder: [sys.executable, "-c", "import sys, pathlib; pathlib.Path(sys.argv[1]).write_text(sys.argv[2])", str(marker), folder]
     async with aiohttp.ClientSession() as session:
-        updates = Updates(Settings(), session, "abc1234", root=mine, reinstall=[sys.executable, "-c", f"open({str(marker)!r}, 'w')"])
+        updates = Updates(Settings(), session, "abc1234", root=mine, reinstall=reinstall)
         await updates.apply()
-    assert (mine / "new.txt").exists() and marker.exists()
+    assert (mine / "new.txt").exists() and marker.read_text() == str(mine)
+    assert updates.progress == {"step": "Restarting", "n": 3, "of": 3, "error": None}
 
 
-async def test_apply_refuses_without_a_checkout_and_when_the_pull_cannot_fast_forward(tmp_path, monkeypatch):
+async def test_without_a_checkout_apply_downloads_the_newest_code_and_installs_from_it(github, tmp_path, monkeypatch):
+    import io, sys, tarfile
+    from ratatosk import updates as module
+    monkeypatch.setattr(module, "checkout_root", lambda: None)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        data = b"[project]"
+        info = tarfile.TarInfo("Valhalla-Coding-ratatosk-abc/pyproject.toml")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    github["tarball"] = buf.getvalue()
+    marker = tmp_path / "installed-from"
+    reinstall = lambda folder: [sys.executable, "-c", "import sys, pathlib; pathlib.Path(sys.argv[1]).write_text(sys.argv[2])", str(marker), folder]
+    async with aiohttp.ClientSession() as session:
+        updates = Updates(Settings(), session, "abc1234", api=github["url"], reinstall=reinstall)
+        assert updates.root is None
+        await updates.apply()
+    assert marker.read_text().endswith("Valhalla-Coding-ratatosk-abc") and updates.progress["n"] == 3
+
+
+async def test_a_failed_download_or_pull_is_reported_in_the_progress(github, tmp_path, monkeypatch):
     from ratatosk import updates as module
     from ratatosk.updates import UpdateError
     monkeypatch.setattr(module, "checkout_root", lambda: None)
+    github["tarball_status"] = 500
     async with aiohttp.ClientSession() as session:
-        with pytest.raises(UpdateError, match="not installed from a git checkout"):
-            await Updates(Settings(), session, "abc1234", root=None).apply()
-        updates = Updates(Settings(), session, "abc1234", root=tmp_path)  # an empty folder: git has nothing to pull
-        assert updates.root == tmp_path
-        with pytest.raises(UpdateError, match="git pull failed"):
+        updates = Updates(Settings(), session, "abc1234", api=github["url"])
+        with pytest.raises(UpdateError, match="could not download"):
             await updates.apply()
+        assert updates.progress["error"] and updates.progress["step"] == "Downloading"
+        broken = Updates(Settings(), session, "abc1234", root=tmp_path)  # an empty folder: git has nothing to pull
+        with pytest.raises(UpdateError, match="git pull failed"):
+            await broken.apply()

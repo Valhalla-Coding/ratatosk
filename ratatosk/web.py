@@ -232,7 +232,7 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
                 for r in ctx.settings.routes}
 
     async def update_state(_):
-        return web.json_response(ctx.updates.result or {})
+        return web.json_response({**(ctx.updates.result or {}), "progress": ctx.updates.progress})
 
     async def update_check(_):
         return web.json_response(await ctx.updates.check())
@@ -242,12 +242,18 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
         snap = ctx.scheduler.queue.snapshot()
         if snap["running"] is not None or snap["pending"] or (ctx.tuner and ctx.tuner.running()):
             return web.json_response({"error": "Ratatosk is busy with a request or a benchmark. Try again when it is quiet."}, status=409)
-        try:
-            await ctx.updates.apply()
-        except UpdateError as exc:
-            return web.json_response({"error": str(exc)}, status=400)
-        asyncio.get_running_loop().call_later(1, ctx.restart)  # after this answer has gone out
-        return web.json_response({"restarting": True})
+        if ctx.updates.applying():
+            return web.json_response({"error": "an update is already running"}, status=409)
+
+        async def go():
+            try:
+                await ctx.updates.apply()
+            except UpdateError:
+                return  # the page reads the error from the progress
+            asyncio.get_running_loop().call_later(2, ctx.restart)  # long enough for the page to see "Restarting"
+
+        ctx.updates.task = asyncio.ensure_future(go())
+        return web.json_response({"started": True}, status=202)
 
     async def test_image_door(request: web.Request):
         """Is the program there, and does it answer the way its kind needs? Nothing is unloaded or started."""

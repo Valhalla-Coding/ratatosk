@@ -1,5 +1,8 @@
 import asyncio
+import io
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -10,6 +13,7 @@ from ratatosk.settings import Settings
 
 REPO = "Valhalla-Coding/ratatosk"  # fixed on purpose: where code comes from must not be a setting anyone on the network can edit
 DAY_SECONDS = 24 * 3600
+STEPS = (("Downloading", 1), ("Installing", 2), ("Restarting", 3))  # what the progress bar shows
 HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "ratatosk-update-check"}
 
 
@@ -24,20 +28,22 @@ def checkout_root() -> Path | None:
 
 
 class Updates:
-    """Asks GitHub whether the branch has commits this build lacks, and can pull them into a git checkout.
+    """Asks GitHub whether the branch has commits this build lacks, and can install them, by git pull or by downloading.
 
     Builds are commits (see build.py), so the question is GitHub's "compare <this commit>...main"."""
 
     def __init__(self, settings: Settings, session: aiohttp.ClientSession, build: str,
-                 api: str | None = None, root: Path | None = None, reinstall: list[str] | None = None):
+                 api: str | None = None, root: Path | None = None, reinstall=None):
         self.settings, self._session, self.build, self._api = settings, session, build, api
         self.root = root if root is not None else checkout_root()
-        self._reinstall = reinstall or [sys.executable, "-m", "pip", "install", "-q", "--no-deps", str(self.root)]
+        self._reinstall = reinstall or (lambda folder: [sys.executable, "-m", "pip", "install", "-q", "--no-deps", folder])
         self.result: dict | None = None
+        self.progress: dict | None = None  # while an update runs: {"step", "n", "of", "error"}
+        self.task: asyncio.Task | None = None
 
     def _done(self, state: str, message: str, **extra) -> dict:
         self.result = {"state": state, "message": message, "build": self.build, "latest": None, "behind": 0,
-                       "checked": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), "can_apply": self.root is not None, **extra}
+                       "checked": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), **extra}
         return self.result
 
     async def check(self) -> dict:
@@ -75,13 +81,46 @@ class Updates:
         if proc.returncode:
             raise UpdateError(f"{' '.join(cmd[:2])} failed: {out.decode(errors='replace').strip()[-300:]}")
 
+    def _step(self, n: int, error: str | None = None) -> None:
+        self.progress = {"step": STEPS[n - 1][0], "n": n, "of": len(STEPS), "error": error}
+
+    def applying(self) -> bool:
+        return self.task is not None and not self.task.done()
+
+    async def _download(self, into: Path) -> Path:
+        """The newest code from GitHub, unpacked under `into`; returns the folder that holds pyproject.toml."""
+        url = f"{(self._api or self.settings.github_api_url).rstrip('/')}/repos/{REPO}/tarball/main"
+        try:
+            async with self._session.get(url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=120)) as resp:
+                resp.raise_for_status()
+                data = await resp.read()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            raise UpdateError(f"could not download the new version from GitHub: {exc}") from exc
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            tar.extractall(into, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+        folder = next((d for d in into.iterdir() if (d / "pyproject.toml").exists()), None)
+        if folder is None:
+            raise UpdateError("the download did not look like Ratatosk")
+        return folder
+
     async def apply(self) -> None:
-        """Pull the newest commits and reinstall. The caller restarts the service afterwards."""
-        if self.root is None:
-            raise UpdateError("This copy was not installed from a git checkout, so it cannot update itself. "
-                              "Download the newest version from GitHub and run the installer again.")
-        await self._run("git", "pull", "--ff-only")  # a local change makes this fail instead of being overwritten
-        await self._run(*self._reinstall)
+        """Bring this copy up to date: a git checkout pulls, anything else downloads the newest code. Then reinstall.
+        The caller restarts the service afterwards. Progress is in self.progress, a failure also in its "error"."""
+        self._step(1)
+        try:
+            if self.root is not None:
+                await self._run("git", "pull", "--ff-only")  # a local change makes this fail instead of being overwritten
+                self._step(2)
+                await self._run(*self._reinstall(str(self.root)))
+            else:
+                with tempfile.TemporaryDirectory() as tmp:
+                    folder = await self._download(Path(tmp))
+                    self._step(2)
+                    await self._run(*self._reinstall(str(folder)))
+            self._step(3)
+        except UpdateError as exc:
+            self._step(self.progress["n"], str(exc))
+            raise
 
     async def loop(self, first_delay: float = 60) -> None:
         await asyncio.sleep(first_delay)
