@@ -138,7 +138,7 @@
           <div class="addline"><input type="text" id="padd" placeholder="Add a client or a door: click for suggestions, or type an address" aria-label="Add a line" autocomplete="off"><ul id="psug" hidden></ul></div>
           <p class="dim small">"Drop everything" cancels whatever is running the moment that line's request arrives. The cancelled request gets an error. Use it sparingly.</p></div>
         <div class="card" id="s-models"><h2>Models</h2><p class="lead">Everything Ratatosk finds in your model folders. What a model can do is read from the model itself. The default answers when a client names a model that does not exist.</p>
-          <div class="scroll"><table class="models"><thead><tr><th>Default</th><th>Model</th><th>Size</th><th>Also answers to</th><th></th></tr></thead><tbody id="models-body"></tbody></table></div>
+          <div class="scroll"><table class="models"><thead><tr><th>Default</th><th>Model</th><th>Size</th><th class="n">Best speed</th><th>Also answers to</th><th></th></tr></thead><tbody id="models-body"></tbody></table></div>
           <p><button class="small" type="button" id="tune-all">Benchmark every model not yet done</button> <button class="small" type="button" id="tune-all-stop" hidden>Stop</button> <span class="dim" id="tune-all-status" role="status"></span></p>
           <div class="frow"><div class="what"><b>Add a model</b><span class="dim">Paste a Hugging Face link. Ratatosk lists the GGUF files and you pick one.</span></div><span class="addm"><input type="text" id="hf-url" placeholder="https://huggingface.co/owner/model" aria-label="Hugging Face link"><button class="act" type="button" id="find-btn">Find files</button></span></div>
           <div id="find-out"></div><div id="dl-box"></div>

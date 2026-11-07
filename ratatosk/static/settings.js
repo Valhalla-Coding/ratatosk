@@ -350,9 +350,19 @@ function capPill(kind, name) {
   return p;
 }
 
+// The best reply speed any benchmark measured for this model, with the setting and context it came from.
+function speedCell(m) {
+  let best = null;
+  for (const d of tuneData.results) for (const c of d.model === m.id ? d.candidates : []) {
+    if (!c.error && Number(c.gen_ps) > (best ? best.c.gen_ps : 0)) best = { c, bucket: d.bucket };
+  }
+  return best ? el("td", { className: "nowrap n", title: `${best.c.name}, ${best.bucket / 1024}k context`, textContent: Number(best.c.gen_ps).toFixed(1) + " tok/s" })
+    : el("td", { className: "nowrap n dim", title: "Not benchmarked yet", textContent: "N/A" });
+}
+
 function drawModels() {
   const body = document.getElementById("models-body"); body.replaceChildren();
-  if (!MODELS.length) body.append(el("tr", {}, el("td", { colSpan: 5, className: "dim", textContent: "No models found in the model folders yet. Add one below, or put .gguf files in a model folder." })));
+  if (!MODELS.length) body.append(el("tr", {}, el("td", { colSpan: 6, className: "dim", textContent: "No models found in the model folders yet. Add one below, or put .gguf files in a model folder." })));
   for (const m of MODELS) {
     const pills = FEATURES.filter(([k]) => m.capabilities[k]).map(([k, name]) => capPill(k, name));
     const chips = modelNames(m).map(n => el("span", { className: "chip" }, n, el("button", { type: "button", className: "x", textContent: "×", ariaLabel: "Remove name " + n, onclick: () => { delete S.aliases[n]; drawModels(); updateBar(); } })));
@@ -363,14 +373,14 @@ function drawModels() {
     const bench = el("button", { type: "button", className: "small", textContent: "Benchmark", title: "Find the settings that make this model fastest", onclick: () => openTune(m) });
     body.append(el("tr", { className: "model" }, el("td", {}, radio),
       el("td", {}, el("b", { textContent: m.file.replace(/\.gguf$/i, "") }), el("div", { className: "caps" }, pills.length ? pills : el("span", { className: "dim", textContent: "text only" }))),
-      el("td", { className: "nowrap", textContent: gb(m.size) }), el("td", {}, chips, add), el("td", { className: "nowrap" }, bench, " ", trash)));
+      el("td", { className: "nowrap", textContent: gb(m.size) }), speedCell(m), el("td", {}, chips, add), el("td", { className: "nowrap" }, bench, " ", trash)));
   }
 }
 
 // ---------- benchmark: which engine settings make this model fastest
 let tuneModel = null, tuneTimer = null, tuneData = { running: null, buckets: [], results: [] };
 
-async function loadTune() { tuneData = await (await fetch("/api/tune")).json(); drawTune(); }
+async function loadTune() { tuneData = await (await fetch("/api/tune")).json(); drawModels(); drawTune(); }
 
 async function openTune(m) {
   tuneModel = m;
