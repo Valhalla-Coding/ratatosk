@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ratatosk.engine import Engine, EngineError
+from ratatosk.engine import SERVER_SUFFIX, Engine, EngineError
 from ratatosk.settings import Settings
 
 FAKE = str(Path(__file__).parent / "fakes" / "fake_llama.py")
@@ -44,7 +44,7 @@ def test_argv_exact():
     settings = Settings(engine_dir="/e", engine_port=8081, threads=3)
     model = Path("/m/a.gguf")
     assert Engine(settings).argv(model, 16384) == [
-        "/e/backend/llama-server", "--model", str(model), "--ctx-size", "16384",
+        "/e/backend/llama-server" + SERVER_SUFFIX, "--model", str(model), "--ctx-size", "16384",
         "--host", "127.0.0.1", "--port", "8081", "--fit", "on", "--flash-attn", "on",
         "--parallel", "1", "--threads", "3",
     ]

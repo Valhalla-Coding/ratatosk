@@ -9,6 +9,10 @@ import aiohttp
 from ratatosk.settings import Settings
 
 
+SERVER_SUFFIX = ".exe" if os.name == "nt" else ""
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console flashes up when Ratatosk itself runs hidden
+
+
 class EngineError(Exception):
     pass
 
@@ -37,7 +41,7 @@ class Engine:
 
     def argv(self, model: Path, ctx: int, mmproj: Path | None = None, extra: tuple = ()) -> list[str]:
         s = self._settings
-        argv = [f"{s.engine_dir}/backend/llama-server", "--model", str(model), "--ctx-size", str(ctx),
+        argv = [f"{s.engine_dir}/backend/llama-server" + SERVER_SUFFIX, "--model", str(model), "--ctx-size", str(ctx),
                 "--host", "127.0.0.1", "--port", str(s.engine_port), "--fit", "on", "--flash-attn", "on",
                 "--parallel", "1", "--threads", str(s.threads)]
         if mmproj:  # measured on Idun: on the GPU the projector halves the text speed (12.9 vs 25.1 tok/s); on the CPU it does not
@@ -74,7 +78,8 @@ class Engine:
         argv = self._argv_override(model, ctx) if self._argv_override else self.argv(model, ctx, mmproj, extra)
         try:
             with open(log_path, "ab") as log:
-                self._proc = await asyncio.create_subprocess_exec(*argv, env=self._env(), stdout=log, stderr=log)
+                self._proc = await asyncio.create_subprocess_exec(*argv, env=self._env(), stdout=log, stderr=log,
+                                                                  creationflags=NO_WINDOW)
         except OSError as exc:
             raise EngineError(f"cannot start the engine: {exc}") from exc
         try:

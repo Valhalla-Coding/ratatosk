@@ -15,13 +15,30 @@ Status: early. Built and used on one machine (Ubuntu, GTX 1070 8 GB). Expect rou
 
 ## What you need
 
-- Linux with an NVIDIA GPU (the memory handling reads `nvidia-smi`)
+- Ubuntu or Windows, ideally with an NVIDIA GPU (the memory handling reads `nvidia-smi`; without one the engine runs on the CPU)
 - Python 3.11 or newer
-- A CUDA build of `llama-server` from llama.cpp, in the layout described in `docs/idun-notes.md`
+- `llama-server` from llama.cpp, which the installer downloads (below). To use your own, put it in `~/ratatosk/engine/backend` or set `engine_dir`
 - An image program, if you want pictures. Run it on a different port than the door Ratatosk opens for it (default: ComfyUI on 8189, Ratatosk on 8188). See [Image programs](#image-programs)
 - GGUF models in a folder Ratatosk can read
 
-## Run it
+## Install and run
+
+Download or clone this folder, then run the installer for your system:
+
+```bash
+./install.sh                                                # Ubuntu
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1        # Windows
+```
+
+It makes a virtualenv, installs Ratatosk, downloads the newest llama.cpp build into `~/ratatosk/engine` (the CUDA 12 build for cards older than Turing such as a GTX 10-series, the newest CUDA build for newer cards, the CPU build without an NVIDIA GPU; `RATATOSK_CUDA=12` or `13` forces one, for example when the driver is too old for CUDA 13), and then asks two things:
+
+- **Run in the background?** Yes: a systemd user service on Ubuntu, a hidden `pythonw` process on Windows. No: it runs in the terminal you are in and Ctrl+C stops it.
+- **Start at boot?** Ubuntu: enables the service and lingering, so it starts before you log in. Windows: a scheduled task that starts at login (with a window unless you chose hidden). Run the installer again to change either answer.
+
+Windows allows the doors through its firewall the first time it asks. By hand instead:
 
 ```bash
 python -m venv venv && venv/bin/pip install -e .

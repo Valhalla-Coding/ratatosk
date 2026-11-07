@@ -10,6 +10,7 @@ import aiohttp
 from aiohttp import web
 
 from ratatosk.build import build_id
+from ratatosk.engine import NO_WINDOW
 from ratatosk.imagebackend import ImageBackend, parse_call
 from ratatosk import modelstore, skills, skillstore, tuner
 from ratatosk.gateway_llm import AppContext
@@ -84,7 +85,8 @@ def parse_gpu_processes(text: str) -> list[dict]:
 async def _nvidia_smi(*args: str) -> str | None:
     try:
         proc = await asyncio.create_subprocess_exec("nvidia-smi", *args, "--format=csv,noheader,nounits",
-                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                                                    creationflags=NO_WINDOW)
         out, _ = await asyncio.wait_for(proc.communicate(), 5)
     except (OSError, asyncio.TimeoutError):
         return None
