@@ -221,6 +221,8 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
             if field in body or field == CAP_FIELD.get(request.path):
                 body[field] = capped
         text = _prompt_text(body)
+        if body.get("tools"):  # coding agents send thousands of tokens of tool definitions; they fill the context too
+            text += "\n" + json.dumps(body["tools"])
         prompt_tokens = await ctx.engine.count_tokens(text)
         if prompt_tokens is None:
             prompt_tokens = len(text) // 3

@@ -147,6 +147,17 @@ async def test_context_reserves_room_for_a_typical_reply_not_the_whole_cap(rig, 
     assert rig.db.recent(1)[0]["ctx"] == 8192  # reserving the whole 8192 would have forced 16384
 
 
+async def test_tool_definitions_count_towards_the_context_a_request_needs(rig, aiohttp_client):
+    rig.settings.max_tokens_cap_plain, rig.settings.reply_reserve = 8192, 2048
+    client = await client_for(aiohttp_client, rig)
+    plain = {"model": "alpha", "messages": [{"role": "user", "content": "hi"}]}
+    await (await client.post("/v1/chat/completions", json=plain)).read()
+    assert rig.db.recent(1)[0]["ctx"] == 8192
+    tools = [{"type": "function", "function": {"name": "t", "description": "w " * 9000}}]  # about 9k tokens, as an agent's tools are (the fake engine counts words)
+    await (await client.post("/v1/chat/completions", json={**plain, "tools": tools})).read()
+    assert rig.db.recent(1)[0]["ctx"] == 16384  # a 9k-token request was sent to an 8192 engine before
+
+
 async def test_a_dozen_camera_sized_pictures_fit_in_a_16k_context(rig, aiohttp_client):
     rig.models = [Model("alpha", rig.models[0].path, 1, rig.models[0].folder, rig.models[0].path)]
     rig.settings.max_tokens_cap_plain, rig.settings.reply_reserve = 8192, 2048
