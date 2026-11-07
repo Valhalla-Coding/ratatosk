@@ -136,6 +136,18 @@ class Scheduler:
 
         await self.queue.submit(Job("idle-stop", P_LLM, stop_if_still_idle))
 
+    async def unload(self) -> bool:
+        """Stop the engine now, whatever the idle timer says. A running request finishes first; it is not cut off."""
+        was_loaded = False
+
+        async def stop():
+            nonlocal was_loaded
+            was_loaded = self.engine.pid is not None
+            await self.engine.stop()
+
+        await self.queue.submit(Job("unload", P_LLM, stop))
+        return was_loaded
+
     async def idle_loop(self, check_seconds: float = 30) -> None:
         while True:
             await asyncio.sleep(check_seconds)

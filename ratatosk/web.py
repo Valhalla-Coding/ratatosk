@@ -231,6 +231,9 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
                               "last_seen": activity.get(str(r.port), {}).get("last_seen"), "busy": busy == r.port}
                 for r in ctx.settings.routes}
 
+    async def engine_unload(_):
+        return web.json_response({"unloaded": await ctx.scheduler.unload()})
+
     async def update_state(_):
         return web.json_response({**(ctx.updates.result or {}), "progress": ctx.updates.progress})
 
@@ -330,6 +333,7 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_post("/api/doors/test", test_image_door)
     app.router.add_get("/api/update", update_state)
     app.router.add_post("/api/update/check", update_check)
+    app.router.add_post("/api/engine/unload", engine_unload)
     app.router.add_post("/api/update/apply", update_apply)
     app.router.add_post("/api/history/clear-text", clear_text)
     app.router.add_static("/static/", Path(__file__).parent / "static")

@@ -221,7 +221,18 @@ function drawEngine(d) {
   const caps = [["vision", "Vision"], ["tools", "Tool use"], ["reasoning", "Reasoning"]].filter(([k]) => (e.capabilities || {})[k]);
   box.append(el("b", { textContent: e.model }),
     el("div", { className: "dim", textContent: e.ctx.toLocaleString("sv-SE") + " tokens of context \u00b7 unloads after " + Math.max(1, Math.round(e.idle_unload_in / 60)) + " min idle" }),
-    caps.length ? el("div", { className: "caps" }, caps.map(([k, name]) => el("span", { className: "cap " + k, textContent: name }))) : null);
+    caps.length ? el("div", { className: "caps" }, caps.map(([k, name]) => el("span", { className: "cap " + k, textContent: name }))) : null,
+    unloadButton());
+}
+
+function unloadButton() {
+  const btn = el("button", { type: "button", className: "small", textContent: "Unload now", title: "Free the GPU now. A request that is running finishes first; the next one loads the model again." });
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = "Unloading…";
+    await fetch("/api/engine/unload", { method: "POST" });
+    refresh();
+  };
+  return btn;
 }
 
 function drawQueue(d) {

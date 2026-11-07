@@ -272,3 +272,24 @@ async def test_a_job_the_program_has_accepted_but_not_started_still_holds_the_gp
         assert seen == [4]  # the next job waited for the busy phase to start and finish
     finally:
         await queue.stop()
+
+
+async def test_unload_stops_the_engine_at_once_but_lets_a_running_request_finish(rig):
+    make, calls, engine, clock, _ = rig
+    s = make()
+    await s.run_llm(P_LLM, MODEL, 5000, ok)
+    assert engine.running and clock.t == 0  # nowhere near the idle timeout
+    gate = asyncio.Event()
+
+    async def slow(url):
+        await gate.wait()
+
+    running = asyncio.create_task(s.run_llm(P_LLM, MODEL, 5000, slow))
+    await asyncio.sleep(0.05)
+    unloading = asyncio.create_task(s.unload())
+    await asyncio.sleep(0.05)
+    assert engine.running and not unloading.done()  # waits behind the request
+    gate.set()
+    await running
+    assert await unloading is True and not engine.running
+    assert await s.unload() is False  # nothing left to unload
