@@ -144,7 +144,7 @@ async def test_snapshot_names_the_client_and_door(q):
     gate = asyncio.Event()
     job = asyncio.create_task(q.submit(Job("llm:m", P_RP, gate.wait, door=11435, who="192.168.1.12 · node-fetch")))
     await asyncio.sleep(0.01)
-    assert q.snapshot()["jobs"][0] | {"seconds": 0} == {"name": "llm:m", "state": "running", "door": 11435, "who": "192.168.1.12 · node-fetch", "seconds": 0}
+    assert q.snapshot()["jobs"][0] | {"seconds": 0} == {"name": "llm:m", "state": "running", "door": 11435, "who": "192.168.1.12 · node-fetch", "seconds": 0, "id": 0}
     gate.set()
     await job
 
@@ -188,3 +188,31 @@ async def test_preempting_a_job_that_is_holding_the_gpu_calls_its_cleanup(q):
     assert await q.submit(Job("image", P_IMAGE, run, after, on_preempt=on_preempt)) == "queued"
     await asyncio.wait_for(q.submit(Job("urgent", -1000, recorder(events, "urgent"), preempt=True, owner="me")), 2)
     assert events == ["interrupted", "urgent"]
+
+
+async def test_cancel_drops_a_waiting_job_and_a_running_one_with_a_clean_error():
+    import asyncio
+    from ratatosk.gpuqueue import Preempted
+    queue = GpuQueue()
+    queue.start()
+    gate = asyncio.Event()
+    cleaned = []
+
+    async def slow():
+        await gate.wait()
+
+    async def stopped():
+        cleaned.append("interrupted")
+
+    running = asyncio.create_task(queue.submit(Job("a", P_LLM, slow, on_preempt=stopped)))
+    waiting = asyncio.create_task(queue.submit(Job("b", P_LLM, slow)))
+    await asyncio.sleep(0.05)
+    ids = {j["name"]: j["id"] for j in queue.snapshot()["jobs"]}
+    assert queue.cancel(ids["b"]) and queue.cancel(ids["a"])
+    for task in (running, waiting):
+        with pytest.raises(Preempted, match="the dashboard"):
+            await task
+    await asyncio.sleep(0.05)
+    assert cleaned == ["interrupted"]  # the running job's program was told to stop
+    assert queue.snapshot()["jobs"] == [] and queue.cancel(ids["a"]) is False
+    await queue.stop()

@@ -107,11 +107,12 @@ class Scheduler:
         job = Job("image", rank.priority, run, after, preempt=rank.preempt, owner=rank.label, door=rank.door, who=rank.who, on_preempt=lambda: backend.interrupt())
         task = asyncio.ensure_future(self.queue.submit(job))
         try:
-            try:
-                await asyncio.wait_for(started.wait(), self.settings.image_wait_seconds)
-            except asyncio.TimeoutError:
-                raise GpuBusy(f"the GPU was busy for more than {self.settings.image_wait_seconds} s") from None
-            return await task
+            waiter = asyncio.ensure_future(started.wait())
+            done, _ = await asyncio.wait({task, waiter}, timeout=self.settings.image_wait_seconds, return_when=asyncio.FIRST_COMPLETED)
+            waiter.cancel()
+            if not done:
+                raise GpuBusy(f"the GPU was busy for more than {self.settings.image_wait_seconds} s")
+            return await task  # also raises at once if the job was dropped while it waited
         except BaseException:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)  # leave the queue clean before reporting

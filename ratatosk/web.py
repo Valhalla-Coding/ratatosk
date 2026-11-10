@@ -231,6 +231,20 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
                               "last_seen": activity.get(str(r.port), {}).get("last_seen"), "busy": busy == r.port}
                 for r in ctx.settings.routes}
 
+    async def queue_cancel(request: web.Request):
+        try:
+            job_id = (await request.json()).get("id")
+        except (ValueError, AttributeError):
+            job_id = None
+        job = next((j for j in ctx.scheduler.queue.snapshot()["jobs"] if j["id"] == job_id), None)
+        if job is None:
+            return web.json_response({"error": "that job is already gone"}, status=404)
+        if job["name"].startswith("tune:") and ctx.tuner:
+            await ctx.tuner.stop()  # a benchmark is stopped as a whole, like its own Stop button
+        else:
+            ctx.scheduler.queue.cancel(job_id)
+        return web.json_response({"cancelled": True})
+
     async def engine_unload(_):
         return web.json_response({"unloaded": await ctx.scheduler.unload()})
 
@@ -334,6 +348,7 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_get("/api/update", update_state)
     app.router.add_post("/api/update/check", update_check)
     app.router.add_post("/api/engine/unload", engine_unload)
+    app.router.add_post("/api/queue/cancel", queue_cancel)
     app.router.add_post("/api/update/apply", update_apply)
     app.router.add_post("/api/history/clear-text", clear_text)
     app.router.add_static("/static/", Path(__file__).parent / "static")

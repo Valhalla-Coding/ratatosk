@@ -95,7 +95,7 @@
   .legend { display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; margin-top:.6rem; font-size:.85rem; } .legend span { display:inline-flex; align-items:center; gap:.4rem; } .legend i { width:.65rem; height:.65rem; border-radius:3px; display:inline-block; }
   .two { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1rem; } .two .card { margin:0; } @media (max-width:760px) { .two { grid-template-columns:1fr; } }
   .job { display:flex; align-items:center; gap:.6rem; padding:.45rem .6rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); margin-top:.35rem; } .job:first-child { margin-top:0; }
-  .job .what { flex:1; min-width:0; overflow-wrap:anywhere; } .job.run { border-color:rgba(92,192,138,.5); } .job small { color:var(--dim); }
+  .job .what { flex:1; min-width:0; overflow-wrap:anywhere; } .job.run { border-color:rgba(92,192,138,.5); } .job small { color:var(--dim); } .job .x { background:none; border:0; color:var(--dim); font-size:1.3rem; line-height:1; cursor:pointer; padding:0 .3rem; } .job .x:hover:not(:disabled) { color:var(--bad); } .job .x:disabled { opacity:.4; cursor:default; }
   .num { display:inline-flex; flex:none; width:1.4rem; height:1.4rem; border-radius:50%; align-items:center; justify-content:center; background:var(--line); font-size:.75rem; color:var(--dim); }
   .filters button { font:inherit; font-size:.8rem; background:var(--bg); color:var(--dim); border:1px solid var(--line); border-radius:99px; padding:.1rem .7rem; cursor:pointer; } .filters button.on { color:var(--text); border-color:var(--accent); }
   .pill { font-size:.75rem; padding:.05rem .55rem; border-radius:99px; border:1px solid; white-space:nowrap; }
@@ -246,7 +246,9 @@ function drawQueue(d) {
     box.append(el("div", { className: "job" + (run ? " run" : "") },
       run ? el("i", { className: "dot busy", style: "margin:0" }) : el("span", { className: "num", textContent: ++waiting }),
       el("span", { className: "what" }, el("b", { textContent: door }), " ", el("small", { textContent: j.who })),
-      el("small", { textContent: (run ? "running " : "waiting ") + secs(j.seconds) })));
+      el("small", { textContent: (run ? "running " : "waiting ") + secs(j.seconds) }),
+      el("button", { type: "button", className: "x", textContent: "×", title: run ? "Stop this job now" : "Remove from the queue", ariaLabel: "Cancel job " + door,
+        onclick: async e => { e.target.disabled = true; await fetch("/api/queue/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: j.id }) }); refresh(); } })));
   }
   $("comfy").textContent = Object.values(d.images || {}).map(i => i.name.replace(/ images$/, "") + ": " + (i.pending === null ? "not reachable" : i.pending + (i.pending === 1 ? " job" : " jobs"))).join(" · ");
 }

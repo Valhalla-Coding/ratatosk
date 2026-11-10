@@ -279,3 +279,17 @@ async def test_lan_only_refuses_the_installer_from_outside_but_not_the_rest(othe
     assert (await client.get("/system_stats")).status != 403  # ordinary use stays open
     open_client, _ = await other.door(Route(8189, "image", backend="comfyui", address=other.address))
     assert (await open_client.post("/v2/manager/queue/install")).status != 403  # option off
+
+
+async def test_a_picture_job_cancelled_while_it_waits_gets_a_dropped_answer_not_a_busy_one(rig):
+    gate = asyncio.Event()
+    llm = await rig.hold_gpu(gate)
+    post = asyncio.create_task(rig.client.post("/prompt", json={"prompt": {}}))
+    await asyncio.sleep(0.2)
+    image = next(j for j in rig.scheduler.queue.snapshot()["jobs"] if j["name"] == "image")
+    assert rig.scheduler.queue.cancel(image["id"])
+    resp = await post
+    assert resp.status == 503 and "dropped by the dashboard" in (await resp.json())["error"]
+    assert rig.state.prompts == []  # it never reached ComfyUI
+    gate.set()
+    await llm

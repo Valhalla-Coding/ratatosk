@@ -38,6 +38,7 @@ class _Entry:
     preempted: bool = False
     submitted: float = 0.0  # monotonic seconds; the queue shows how long a job has waited
     started: float = 0.0
+    id: int = 0  # what the dashboard's cancel button names
 
 
 class GpuQueue:
@@ -59,8 +60,8 @@ class GpuQueue:
             await asyncio.gather(self._runner, return_exceptions=True)
 
     async def submit(self, job: Job) -> Any:
-        entry = _Entry(job, asyncio.get_running_loop().create_future(), submitted=time.monotonic())
-        heapq.heappush(self._heap, (job.priority, next(self._seq), entry))
+        entry = _Entry(job, asyncio.get_running_loop().create_future(), submitted=time.monotonic(), id=next(self._seq))
+        heapq.heappush(self._heap, (job.priority, entry.id, entry))
         self._wake.set()
         running = self._running
         if running and running.job.priority == P_TUNE and job.priority < P_TUNE:
@@ -80,9 +81,18 @@ class GpuQueue:
         now = time.monotonic()
         waiting = [e for _, _, e in sorted(self._heap) if not e.dead]
         run = self._running
-        job = lambda e, state, since: {"name": e.job.name, "state": state, "door": e.job.door, "who": e.job.who, "seconds": round(now - since, 1)}
+        job = lambda e, state, since: {"name": e.job.name, "state": state, "door": e.job.door, "who": e.job.who, "seconds": round(now - since, 1), "id": e.id}
         jobs = ([job(run, "running", run.started)] if run else []) + [job(e, "waiting", e.submitted) for e in waiting]
         return {"running": run.job.name if run else None, "pending": [e.job.name for e in waiting], "jobs": jobs}
+
+    def cancel(self, job_id: int, by: str = "the dashboard") -> bool:
+        """Drop one job, waiting or running. Its caller gets Preempted, so a client sees a clean "dropped by ..." answer,
+        and a running picture job tells its program to stop. False if it is already gone."""
+        entry = next((e for e in [self._running, *(e for _, _, e in self._heap)] if e and e.id == job_id and not e.dead), None)
+        if entry is None:
+            return False
+        self._kill(entry, Preempted(by))
+        return True
 
     @staticmethod
     def _kill(entry: _Entry, reason: Preempted | None = None) -> None:
