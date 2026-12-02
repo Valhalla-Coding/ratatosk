@@ -2,6 +2,8 @@ import asyncio
 import json
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 
 import aiohttp
@@ -184,6 +186,21 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
         ids = list(ctx.settings.aliases) + [m.id for m in ctx.models_provider()]
         return web.json_response({"object": "list", "data": [{"id": i, "object": "model"} for i in dict.fromkeys(ids)]})
 
+    def ollama_entry(m):
+        stamp = datetime.fromtimestamp(m.path.stat().st_mtime, timezone.utc).isoformat() if m.path.exists() else ""
+        return {"name": m.id, "model": m.id, "modified_at": stamp, "size": m.size, "digest": "",
+                "details": {"format": "gguf", "family": "", "parameter_size": "", "quantization_level": ""}}
+
+    async def ollama_tags(_):
+        """Port 11434 is Ollama's, so clients look for Ollama here; tell them which models there are.
+        Chats still go through /v1, which is what these clients use for an OpenAI-compatible server."""
+        return web.json_response({"models": [ollama_entry(m) for m in ctx.models_provider()]})
+
+    async def ollama_ps(_):
+        loaded = ctx.engine.loaded
+        name = Path(loaded[0]).name if loaded and ctx.engine.pid is not None else None
+        return web.json_response({"models": [{**ollama_entry(m), "size_vram": m.size} for m in ctx.models_provider() if m.path.name == name]})
+
     async def complete(request: web.Request):
         try:
             body = await request.json()
@@ -336,6 +353,9 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
     app.on_startup.append(start_session)
     app.on_cleanup.append(close_session)
     app.router.add_get("/v1/models", list_models)
+    app.router.add_get("/models", list_models)  # for clients given the address without /v1
+    app.router.add_get("/api/tags", ollama_tags)
+    app.router.add_get("/api/ps", ollama_ps)
     for path in CAP_FIELD:
         app.router.add_post(path, complete)
     for path in ("/tokenize", "/detokenize", "/apply-template"):

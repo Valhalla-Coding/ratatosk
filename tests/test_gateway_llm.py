@@ -549,3 +549,11 @@ async def test_a_door_with_skills_adds_them_to_the_request_and_logs_what_they_co
     assert sent == [{"role": "user", "content": "hello\n\nAnswer in one sentence."}]  # a skill goes last unless it says "position: start"
     row = rig.db.recent()[0]
     assert row["skills"] == "brief" and row["skills_tokens"] > 0
+
+
+async def test_ollama_model_list_answers_the_probes(rig, aiohttp_client):
+    client = await client_for(aiohttp_client, rig)  # clients look for Ollama on its port, 11434
+    tags = await (await client.get("/api/tags")).json()
+    assert [m["name"] for m in tags["models"]] == ["alpha"] and tags["models"][0]["size"] == 1
+    assert (await (await client.get("/api/ps")).json()) == {"models": []}  # nothing loaded yet
+    assert (await client.get("/models")).status == 200
