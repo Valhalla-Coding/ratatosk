@@ -1,6 +1,7 @@
 import asyncio
 import ipaddress
 import re
+import time
 from urllib.parse import urlparse
 from dataclasses import asdict, fields
 from pathlib import Path
@@ -195,6 +196,9 @@ def validate_ports(effective: dict) -> None:
         raise ValueError(f"ports below 1024 need root and cannot be used: {low}")
 
 
+HISTORY_FILTERS = {"all": None, "error": ("error", "unsupported"), "dropped": ("dropped",)}  # as the Home tab's filter buttons
+
+
 def make_ui_app(ctx: AppContext, settings_path: Path,
                 gpu_reader: Callable[[], Awaitable[dict | None]] = read_gpu) -> web.Application:
     async def status(_):
@@ -212,10 +216,27 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
             "engine": engine_info(loaded) if loaded else None,
             "images": images,
             "gpu": await gpu_reader(),
+            "now": await now(),
             "recent": ctx.db.recent(20),
             "doors": self_doors(),
             "update": ctx.updates.result if ctx.updates else None,
         })
+
+    async def now():
+        """The running job and what it is doing this moment, for the Home tab's Now card."""
+        run = next((j for j in ctx.scheduler.queue.snapshot()["jobs"] if j["state"] == "running"), None)
+        if run is None:
+            return None
+        name = run["name"]
+        if not name.startswith("llm:"):
+            phase = "picture" if name == "image" else "unloading" if name == "idle-stop" else "benchmark" if name.startswith("tune:") else "other"
+            return {**run, "phase": phase}
+        if ctx.engine.starting:
+            model, since = ctx.engine.starting
+            return {**run, "phase": "loading", "file": Path(model).name, "loading_seconds": round(time.monotonic() - since, 1)}
+        progress = await ctx.engine.progress()
+        phase = "starting" if progress is None else "writing" if progress["written"] else "reading"
+        return {**run, "phase": phase, "progress": progress}
 
     def engine_info(loaded):
         name = Path(loaded[0]).name
@@ -336,6 +357,16 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
         ctx.db.clear_text()
         return web.json_response({})
 
+    async def clear_history(request: web.Request):
+        """Delete the requests the Home tab's filter shows: all, errors or dropped."""
+        try:
+            which = (await request.json()).get("which")
+        except (ValueError, AttributeError):
+            which = None
+        if which not in HISTORY_FILTERS:
+            return web.json_response({"error": "which must be one of " + ", ".join(HISTORY_FILTERS)}, status=400)
+        return web.json_response({"deleted": ctx.db.delete_requests(HISTORY_FILTERS[which])})
+
     async def index(_):
         return web.FileResponse(Path(__file__).parent / "static" / "index.html")
 
@@ -351,6 +382,7 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_post("/api/queue/cancel", queue_cancel)
     app.router.add_post("/api/update/apply", update_apply)
     app.router.add_post("/api/history/clear-text", clear_text)
+    app.router.add_post("/api/history/clear", clear_history)
     app.router.add_static("/static/", Path(__file__).parent / "static")
     app.router.add_get("/api/settings", get_settings)
     app.router.add_put("/api/settings", put_settings)

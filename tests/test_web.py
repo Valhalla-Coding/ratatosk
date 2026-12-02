@@ -1,10 +1,12 @@
+import asyncio
+import time
 from pathlib import Path
 
 import pytest
 
 from ratatosk.db import Db
 from ratatosk.gateway_llm import AppContext
-from ratatosk.gpuqueue import GpuQueue
+from ratatosk.gpuqueue import GpuQueue, Job
 from ratatosk.scheduler import Scheduler
 from ratatosk.updates import Updates
 from ratatosk.settings import Settings, load_settings
@@ -14,6 +16,11 @@ from ratatosk.web import make_ui_app, parse_gpu
 class FakeEngine:
     loaded = None
     pid = None
+    starting = None
+    live = None  # what progress() reports
+
+    async def progress(self):
+        return self.live
 
 
 class FakeComfy:
@@ -44,7 +51,7 @@ async def rig(tmp_path, aiohttp_client):
         pass
 
     r = Rig()
-    r.settings, r.engine, r.path, r.db = settings, engine, path, ctx.db
+    r.settings, r.engine, r.path, r.db, r.queue = settings, engine, path, ctx.db, queue
     r.client = await aiohttp_client(make_ui_app(ctx, path, gpu_reader=fake_gpu))
     yield r
     await queue.stop()
@@ -52,7 +59,7 @@ async def rig(tmp_path, aiohttp_client):
 
 async def test_status_shape(rig):
     data = await (await rig.client.get("/api/status")).json()
-    assert set(data) == {"build", "queue", "engine", "images", "gpu", "recent", "doors", "update"}
+    assert set(data) == {"build", "queue", "engine", "images", "gpu", "now", "recent", "doors", "update"}
     assert isinstance(data["build"], str) and data["build"]
     assert data["doors"]["11434"].items() >= {"today": 0, "last_seen": None, "busy": False}.items()
     assert data["doors"]["11434"]["name"] in {"General text", "Roleplay", "ComfyUI images"}
@@ -216,3 +223,29 @@ def test_a_program_running_in_a_virtualenv_is_named_after_its_folder():
     assert label_process("/usr/bin/python3") == "python3"  # not in a virtualenv: nothing better to say
     assert label_process("/usr/bin/nautilus") == "nautilus"
     assert label_process("/home/me/Apps/ComfyUI/venv/bin/python3") == "ComfyUI"
+
+
+async def test_now_says_what_the_running_job_is_doing(rig):
+    assert (await (await rig.client.get("/api/status")).json())["now"] is None
+    hold = asyncio.Event()
+    task = asyncio.ensure_future(rig.queue.submit(Job("llm:alpha", 1, hold.wait, door=11434, who="me")))
+    await asyncio.sleep(0.05)
+    rig.engine.starting = (Path("/m/alpha.gguf"), time.monotonic())
+    now = (await (await rig.client.get("/api/status")).json())["now"]
+    assert (now["phase"], now["file"], now["who"]) == ("loading", "alpha.gguf", "me")
+    rig.engine.starting, rig.engine.live = None, {"prompt": 600, "read": 200, "cached": 0, "written": 0, "left": 100}
+    assert (await (await rig.client.get("/api/status")).json())["now"]["phase"] == "reading"
+    rig.engine.live = {**rig.engine.live, "read": 600, "written": 7}
+    now = (await (await rig.client.get("/api/status")).json())["now"]
+    assert now["phase"] == "writing" and now["progress"]["written"] == 7
+    hold.set()
+    await task
+
+
+async def test_history_can_be_cleared_by_filter(rig):
+    for status in ("ok", "error", "unsupported", "dropped"):
+        rig.db.log_request("11434", "plain", "m", 1, 1, 1, 1.0, status)
+    assert (await rig.client.post("/api/history/clear", json={"which": "nope"})).status == 400
+    assert (await (await rig.client.post("/api/history/clear", json={"which": "error"})).json()) == {"deleted": 2}
+    assert [r["status"] for r in rig.db.recent(9)] == ["dropped", "ok"]
+    assert (await (await rig.client.post("/api/history/clear", json={"which": "all"})).json()) == {"deleted": 2}

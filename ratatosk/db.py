@@ -77,6 +77,13 @@ class Db:
         self._con.execute("DELETE FROM tunes WHERE model = ?", (model,))
         self._con.commit()
 
+    def delete_requests(self, statuses: tuple | None = None) -> int:
+        """Delete logged requests, all or those with one of these statuses; returns how many went."""
+        where = f" WHERE status IN ({', '.join('?' * len(statuses))})" if statuses else ""
+        n = self._con.execute("DELETE FROM requests" + where, statuses or ()).rowcount
+        self._con.commit()
+        return n
+
     def clear_text(self) -> None:
         self._con.execute("UPDATE requests SET prompt_text = NULL, reply_text = NULL")
         self._con.commit()

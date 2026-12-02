@@ -102,6 +102,12 @@
   .pill.ok { color:var(--good); border-color:rgba(92,192,138,.4); } .pill.err { color:var(--bad); border-color:rgba(224,100,92,.4); } .pill.drop { color:var(--bad); border-color:var(--bad); background:rgba(224,100,92,.1); } .pill.wait { color:var(--dim); border-color:var(--line); } .pill.warn { color:var(--accent); border-color:rgba(232,162,60,.4); } .pill.rec { color:var(--accent); border-color:var(--accent); background:rgba(232,162,60,.1); }
   td .who { display:block; font-size:.78rem; color:var(--dim); } td.n, th.n { text-align:right; }
   .dot { display:inline-block; width:.55rem; height:.55rem; border-radius:50%; background:var(--line); margin-right:.45rem; } .dot.busy { background:var(--good); animation:pl 1.4s ease-in-out infinite; }
+  #now-card .say { font-size:1.15rem; font-weight:600; margin:.1rem 0 .3rem; overflow-wrap:anywhere; } #now-card .sub { color:var(--dim); font-size:.9rem; }
+  .bar { height:10px; border-radius:5px; background:var(--line); overflow:hidden; margin:.5rem 0 .4rem; } .bar i { display:block; height:100%; background:var(--good); transition:width .6s; }
+  .bar.load i { background:var(--accent); width:40%; animation:slide 1.6s ease-in-out infinite; } @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
+  @media (prefers-reduced-motion:reduce) { .bar.load i { animation:none; width:100%; opacity:.5; } }
+  .nowfoot { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; margin-top:.5rem; font-size:.85rem; color:var(--dim); } .nowfoot span { flex:1; min-width:12rem; }
+  .card h2 .hright { display:inline-flex; gap:.5rem; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
   .brand { color:var(--dim); font-size:.75rem; font-weight:400; margin-left:.2rem; }
   @media (max-width:760px) { .hide-m, .brand { display:none; } }
 </style>
@@ -113,6 +119,7 @@
 </header>
 <main>
   <section id="now" class="on">
+    <div class="card" id="now-card"><h2>Now <span id="now-state"></span></h2><div id="now-body" aria-live="polite"></div></div>
     <div class="card"><h2>GPU memory</h2>
       <div class="big-n" id="gpu-big">-</div>
       <div class="seg" id="gpu-seg" role="img" aria-label="GPU memory by program"></div>
@@ -120,9 +127,9 @@
       <div id="engine-note" class="st-error"></div></div>
     <div class="two">
       <div class="card"><h2>Engine <span id="engine-state"></span></h2><div id="engine"></div></div>
-      <div class="card"><h2>Queue <span id="comfy" class="dim"></span></h2><div id="queue"></div></div>
+      <div class="card"><h2>Waiting <span id="comfy" class="dim"></span></h2><div id="queue"></div></div>
     </div>
-    <div class="card"><h2>Recent requests <span class="filters" id="filters" role="group" aria-label="Filter requests"></span></h2>
+    <div class="card"><h2>Recent requests <span class="hright"><span class="filters" id="filters" role="group" aria-label="Filter requests"></span><button type="button" class="small" id="clear-hist"></button></span></h2>
       <div class="scroll"><table class="recent"><thead><tr><th><span class="sr">Details</span></th><th>When</th><th>Door</th><th class="hide-m">Model</th><th class="n hide-m">In &rarr; out</th><th class="n hide-m">Speed</th><th>Status</th></tr></thead><tbody id="recent"></tbody></table></div>
       <div class="dim" id="recent-note"></div></div>
   </section>
@@ -237,8 +244,8 @@ function unloadButton() {
 
 function drawQueue(d) {
   const box = $("queue"); box.replaceChildren();
-  const jobs = d.queue.jobs || [];
-  if (!jobs.length) box.append(el("span", { className: "dim", textContent: "Nothing running or waiting." }));
+  const jobs = (d.queue.jobs || []).filter(j => j.state !== "running");  // the running one is in the Now card
+  if (!jobs.length) box.append(el("span", { className: "dim", textContent: "Nothing waiting." }));
   let waiting = 0;
   for (const j of jobs) {
     const door = (d.doors || {})[j.door] ? d.doors[j.door].name : j.name === "image" ? "Images" : j.name.replace(/^llm:/, "");
@@ -251,6 +258,54 @@ function drawQueue(d) {
         onclick: async e => { e.target.disabled = true; await fetch("/api/queue/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: j.id }) }); refresh(); } })));
   }
   $("comfy").textContent = Object.values(d.images || {}).map(i => i.name.replace(/ images$/, "") + ": " + (i.pending === null ? "not reachable" : i.pending + (i.pending === 1 ? " job" : " jobs"))).join(" · ");
+}
+
+const n = v => Number(v || 0).toLocaleString("sv-SE");
+let speed = { id: null };  // tokens per second from one refresh to the next, smoothed
+
+function rate(j, key, count) {
+  const t = performance.now() / 1000;
+  if (speed.id !== j.id || speed.key !== key || count < speed.count) speed = { id: j.id, key, count, t, rate: null };
+  else if (t - speed.t >= 1.5) {
+    const r = (count - speed.count) / (t - speed.t);
+    speed = { ...speed, count, t, rate: speed.rate === null ? r : 0.6 * speed.rate + 0.4 * r };
+  }
+  return speed.rate;
+}
+
+function bar(fraction) { return el("div", { className: "bar", role: "progressbar", ariaValueMin: 0, ariaValueMax: 100, ariaValueNow: Math.round(100 * fraction) }, el("i", { style: "width:" + (100 * fraction).toFixed(1) + "%" })); }
+
+function drawNow(d) {
+  const box = $("now-body"), state = $("now-state"), j = d.now;
+  box.replaceChildren(); state.replaceChildren();
+  if (!j) { box.append(el("span", { className: "dim", textContent: "Nothing running. Ratatosk is waiting for a request." })); return; }
+  state.append(el("i", { className: "dot busy" }), el("span", { className: "good", textContent: "working" }));
+  const model = j.name.replace(/^llm:/, ""), p = j.progress || {};
+  let say = "", sub = "", meter = null;
+  if (j.phase === "loading") {
+    say = "Loading " + model + " into the GPU";
+    sub = secs(j.loading_seconds) + " so far. A big model takes a minute or two; the request starts when it is in.";
+    meter = el("div", { className: "bar load" }, el("i"));
+  } else if (j.phase === "reading") {
+    const todo = Math.max(1, p.prompt - (p.cached || 0)), done = Math.max(0, p.read - (p.cached || 0)), r = rate(j, "read", p.read);
+    say = "Reading the prompt: " + n(p.read) + " of " + n(p.prompt) + " tokens";
+    sub = [p.cached ? n(p.cached) + " were already in memory" : "", r ? r.toFixed(0) + " tokens/s" : "measuring speed…",
+      r ? "about " + secs((p.prompt - p.read) / r) + " left" : ""].filter(Boolean).join(" \u00b7 ");
+    meter = bar(Math.min(1, done / todo));
+  } else if (j.phase === "writing") {
+    const r = rate(j, "written", p.written);
+    say = "Writing the reply: " + n(p.written) + " tokens";
+    sub = [r ? r.toFixed(1) + " tokens/s" : "measuring speed…", "may write up to " + n(p.left) + " more"].join(" \u00b7 ");
+    meter = bar(p.written / Math.max(1, p.written + p.left));
+  } else {
+    say = { starting: "Getting " + model + " ready", picture: "Making a picture", unloading: "Unloading the model to free the GPU",
+            benchmark: "Benchmarking " + j.name.replace(/^tune:/, "") }[j.phase] || j.name;
+  }
+  const door = (d.doors || {})[j.door]?.name;
+  box.append(el("div", { className: "say", textContent: say }), meter, sub ? el("div", { className: "sub", textContent: sub }) : null,
+    el("div", { className: "nowfoot" }, el("span", { textContent: [door ? "For " + door : "", j.who].filter(Boolean).join(" \u00b7 ") + " \u00b7 running " + secs(j.seconds) }),
+      el("button", { type: "button", className: "small", textContent: "Stop", title: "Stop this job now", ariaLabel: "Stop the running job",
+        onclick: async e => { e.target.disabled = true; await fetch("/api/queue/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: j.id }) }); refresh(); } })));
 }
 
 function cell(tr, text, cls) { const c = document.createElement("td"); c.textContent = text; if (cls) c.className = cls; tr.appendChild(c); return c; }
@@ -311,7 +366,16 @@ const FILTERS = [["all", "All"], ["error", "Errors"], ["dropped", "Dropped"]];
 const kept = r => filter === "all" || (filter === "dropped" ? r.status === "dropped" : r.status === "error" || r.status === "unsupported");
 const STATUS = { ok: ["done", "ok"], error: ["error", "err"], unsupported: ["unsupported", "err"], cancelled: ["cancelled", "wait"] };
 
+async function clearHistory() {
+  const name = { all: "all requests", error: "every error", dropped: "every dropped request" }[filter];
+  if (!confirm("Delete " + name + " from the history? This cannot be undone.")) return;
+  await fetch("/api/history/clear", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ which: filter }) });
+  recentKey = ""; refresh();
+}
+
 function drawFilters() {
+  const btn = $("clear-hist");
+  btn.textContent = { all: "Clear all", error: "Clear errors", dropped: "Clear dropped" }[filter]; btn.onclick = clearHistory;
   $("filters").replaceChildren(...FILTERS.map(([key, name]) => el("button", { type: "button", className: filter === key ? "on" : "", textContent: name, onclick: () => { filter = key; drawFilters(); drawRecent(); } })));
 }
 
@@ -350,7 +414,7 @@ async function refresh() {
     $("build").textContent = d.build ? "build " + d.build : "";
     $("build").append(d.update?.state === "available" ? el("a", { href: "#", textContent: " · update available", onclick: e => { e.preventDefault(); show("settings"); location.hash = "s-updates"; } }) : "");
     doorNames = Object.fromEntries(Object.entries(d.doors || {}).map(([port, v]) => [port, v.name]));
-    drawGpu(d); drawEngine(d); drawQueue(d);
+    drawNow(d); drawGpu(d); drawEngine(d); drawQueue(d);
     setRecent(d.recent); tickTimes();
     if (d.doors && typeof drawActivity === "function") drawActivity(d.doors);
   } catch (e) { $("queue").textContent = "Cannot reach Ratatosk"; }

@@ -30,6 +30,7 @@ class Engine:
         self._mmproj: Path | None = None
         self._extra: tuple = ()
         self.loaded: tuple[Path, int] | None = None
+        self.starting: tuple[Path, float] | None = None  # (model, monotonic start) while a model loads, for the Home tab
 
     @property
     def url(self) -> str:
@@ -76,17 +77,21 @@ class Engine:
         log_path = Path(self._settings.data_dir) / "engine.log"  # kept so a failed start can be diagnosed
         log_path.parent.mkdir(parents=True, exist_ok=True)
         argv = self._argv_override(model, ctx) if self._argv_override else self.argv(model, ctx, mmproj, extra)
+        self.starting = (model, time.monotonic())
         try:
-            with open(log_path, "ab") as log:
-                self._proc = await asyncio.create_subprocess_exec(*argv, env=self._env(), stdout=log, stderr=log,
-                                                                  creationflags=NO_WINDOW)
-        except OSError as exc:
-            raise EngineError(f"cannot start the engine: {exc}") from exc
-        try:
-            await self._wait_healthy(self._proc)
-        except BaseException:
-            await self.stop()
-            raise
+            try:
+                with open(log_path, "ab") as log:
+                    self._proc = await asyncio.create_subprocess_exec(*argv, env=self._env(), stdout=log, stderr=log,
+                                                                      creationflags=NO_WINDOW)
+            except OSError as exc:
+                raise EngineError(f"cannot start the engine: {exc}") from exc
+            try:
+                await self._wait_healthy(self._proc)
+            except BaseException:
+                await self.stop()
+                raise
+        finally:
+            self.starting = None
         self.loaded, self._mmproj, self._extra = (model, ctx), mmproj, extra
 
     async def _wait_healthy(self, proc: asyncio.subprocess.Process) -> None:
@@ -129,3 +134,19 @@ class Engine:
                     return len((await resp.json())["tokens"])
         except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, ValueError):
             return None
+
+    async def progress(self) -> dict | None:
+        """How far the running request is: prompt tokens read of all, reply tokens written. None if nothing runs."""
+        if self.pid is None:
+            return None
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(f"{self.url}/slots", timeout=aiohttp.ClientTimeout(total=1.5)) as resp:
+                    slot = next((s for s in await resp.json() if s.get("is_processing")), None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError, AttributeError):
+            return None
+        if slot is None:
+            return None
+        nxt = (slot.get("next_token") or [{}])[0]
+        return {"prompt": slot.get("n_prompt_tokens"), "read": slot.get("n_prompt_tokens_processed"),
+                "cached": slot.get("n_prompt_tokens_cache"), "written": nxt.get("n_decoded"), "left": nxt.get("n_remain")}
