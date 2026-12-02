@@ -31,7 +31,7 @@ def start(loop: asyncio.AbstractEventLoop, on_exit: Callable[[], None], url: str
     try:
         import pystray
         from PIL import Image
-        image = Image.open(Path(__file__).parent / "static" / "apple-touch-icon.png")
+        image = Image.open(Path(__file__).parent / "static" / "favicon.ico")  # 16, 32 and 48 px; the largest opens
         menu = pystray.Menu(
             pystray.MenuItem(lambda _: icon.title, None, enabled=False),  # Linux shows no tooltip, so the status is here too
             pystray.MenuItem("Open Ratatosk", lambda: webbrowser.open(url), default=True),
