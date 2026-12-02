@@ -39,6 +39,14 @@ def test_only_the_newest_requests_keep_their_text(tmp_path):
     assert db.get(ids[0])["prompt_tokens"] == 1  # the numbers stay
 
 
+def test_requests_without_text_do_not_push_text_out(tmp_path):
+    db = Db(tmp_path / "r.db", keep_content=2)
+    kept = db.log_request("1", "plain", "m", 8192, 1, 1, 0.1, "ok", prompt_text="p")
+    for _ in range(5):  # a client probing an unsupported path
+        db.log_request("1", "plain", "-", 0, 0, 0, 0.0, "unsupported", path="/api/tags")
+    assert db.get(kept)["prompt_text"] == "p"
+
+
 def test_an_old_database_gets_the_new_columns(tmp_path):
     import sqlite3
     path = tmp_path / "old.db"

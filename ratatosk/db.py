@@ -39,7 +39,9 @@ class Db:
         columns = ["route", "profile", "model", "ctx", "prompt_tokens", "gen_tokens", "seconds", "status", *extra]
         values = [route, profile, model, ctx, prompt_tokens, gen_tokens, seconds, status, *extra.values()]
         cur = self._con.execute(f"INSERT INTO requests ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})", values)
-        self._con.execute("UPDATE requests SET prompt_text = NULL, reply_text = NULL WHERE id <= ?", (cur.lastrowid - self._keep,))
+        # count only rows that have text, so a client probing every 30 s does not push real chats out
+        self._con.execute("UPDATE requests SET prompt_text = NULL, reply_text = NULL WHERE id < (SELECT id FROM requests "
+                          "WHERE prompt_text IS NOT NULL OR reply_text IS NOT NULL ORDER BY id DESC LIMIT 1 OFFSET ?)", (self._keep - 1,))
         self._con.commit()
         return cur.lastrowid
 
