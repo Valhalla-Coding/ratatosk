@@ -38,10 +38,12 @@ It makes a virtualenv, installs Ratatosk, downloads the newest llama.cpp build i
 - **Run in the background?** Yes: a systemd user service on Ubuntu, a hidden `pythonw` process on Windows. No: it runs in the terminal you are in and Ctrl+C stops it.
 - **Start at boot?** Ubuntu: enables the service and lingering, so it starts before you log in. Windows: a scheduled task that starts at login (with a window unless you chose hidden). Run the installer again to change either answer.
 
+On a desktop, Ratatosk puts an icon next to the clock: hover it to see what it is doing, right-click to open the web page or exit. It needs the `tray` extra, which the installers add; an older install gets it with `venv/bin/pip install pystray pillow` (Windows: `venv\Scripts\pip`) and a restart. Without a desktop (a systemd service) there is no icon.
+
 Windows allows the doors through its firewall the first time it asks. By hand instead:
 
 ```bash
-python -m venv venv && venv/bin/pip install -e .
+python -m venv venv && venv/bin/pip install -e ".[tray]"
 venv/bin/python -m ratatosk --config data/settings.json
 ```
 

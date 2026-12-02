@@ -8,6 +8,7 @@ dependencies = ["aiohttp>=3.10"]
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-aiohttp"]
+tray = ["pystray>=0.19", "Pillow"]  # the icon next to the clock; skipped when missing
 
 [build-system]
 requires = ["setuptools>=68"]

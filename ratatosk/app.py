@@ -8,6 +8,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
+from ratatosk import tray
 from ratatosk.build import build_id
 from ratatosk.db import Db
 from ratatosk.engine import Engine
@@ -109,9 +110,13 @@ async def run(settings_path: Path) -> None:
             asyncio.get_running_loop().add_signal_handler(sig, stop.set)
     except NotImplementedError:  # Windows: Ctrl+C raises KeyboardInterrupt instead
         pass
+    port = load_settings(settings_path).ui_port
+    icon = tray.start(asyncio.get_running_loop(), stop.set, f"http://localhost:{port}",
+                      lambda: tray.status_text(service.queue.snapshot(), service.engine.loaded))
     try:
         await asyncio.wait([asyncio.ensure_future(stop.wait()), asyncio.ensure_future(service.restart.wait())], return_when=asyncio.FIRST_COMPLETED)
     finally:
+        tray.stop(icon)
         await service.stop()
     if service.restart.is_set():  # the new code is installed: start it in place of this process
         os.execv(sys.executable, [sys.executable, "-m", "ratatosk", "--config", str(settings_path)])

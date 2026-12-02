@@ -8,7 +8,7 @@ ask() { read -r -p "$1 [y/N] " a; [[ "$a" =~ ^[Yy] ]]; }
 
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || { echo "Python 3.11 or newer is needed: sudo apt install python3 python3-venv" >&2; exit 1; }
 [ -x "$here/venv/bin/python" ] || python3 -m venv "$here/venv" || { echo "sudo apt install python3-venv, then run this again" >&2; exit 1; }
-"$here/venv/bin/pip" install -q "$here"
+"$here/venv/bin/pip" install -q "$here[tray]"
 [ -x "$engine/backend/llama-server" ] && echo "engine already in $engine/backend (delete that folder to fetch a newer one)" \
   || "$here/venv/bin/python" "$here/scripts/get_engine.py" "$engine"
 

@@ -15,7 +15,7 @@ if ($LASTEXITCODE) { throw "Python 3.11 or newer is needed" }
 
 $venvPy = Join-Path $here "venv\Scripts\python.exe"
 if (-not (Test-Path $venvPy)) { & $pyexe @base -m venv (Join-Path $here "venv") }
-& $venvPy -m pip install -q $here
+& $venvPy -m pip install -q "$here[tray]"
 if (Test-Path (Join-Path $engine "backend\llama-server.exe")) { Write-Host "engine already in $engine\backend (delete that folder to fetch a newer one)" }
 else { & $venvPy (Join-Path $here "scripts\get_engine.py") $engine }
 

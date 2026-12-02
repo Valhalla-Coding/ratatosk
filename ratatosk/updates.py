@@ -36,7 +36,8 @@ class Updates:
                  api: str | None = None, root: Path | None = None, reinstall=None):
         self.settings, self._session, self.build, self._api = settings, session, build, api
         self.root = root if root is not None else checkout_root()
-        self._reinstall = reinstall or (lambda folder: [sys.executable, "-m", "pip", "install", "-q", "--no-deps", folder])
+        # with dependencies, so a new one (like the tray's) arrives with the code; ones already there are left alone
+        self._reinstall = reinstall or (lambda folder: [sys.executable, "-m", "pip", "install", "-q", folder + "[tray]"])
         self.result: dict | None = None
         self.progress: dict | None = None  # while an update runs: {"step", "n", "of", "error"}
         self.task: asyncio.Task | None = None
