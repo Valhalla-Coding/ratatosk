@@ -3,6 +3,7 @@ import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from ratatosk import problems
 from ratatosk.buckets import BUCKETS, pick_bucket
 from ratatosk.engine import Engine
 from ratatosk.gpuqueue import P_IMAGE, P_LLM, GpuQueue, Job
@@ -47,8 +48,8 @@ class Scheduler:
         if self.last_kind == "image":
             try:
                 await self.images.free()
-            except Exception:  # ponytail: an image program down or busy; carry on, a failed engine start will say if memory is short
-                pass
+            except Exception as exc:  # an image program down or busy; carry on, a failed engine start will say if memory is short
+                problems.note("asking the image programs to free the GPU", exc)
 
     async def run_llm(self, rank: "Rank | int", model: Model, needed: int, handler: Callable[[str], Awaitable[Any]],
                       prompt_tokens: int = 0) -> Any:
@@ -155,5 +156,5 @@ class Scheduler:
             await asyncio.sleep(check_seconds)
             try:
                 await self.idle_check()
-            except Exception:  # ponytail: a failed check is retried at the next interval; add logging when the service logs
-                pass
+            except Exception as exc:  # retried at the next interval
+                problems.note("unloading the idle model", exc)

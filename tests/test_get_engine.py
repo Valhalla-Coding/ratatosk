@@ -128,9 +128,11 @@ async def test_apply_swaps_in_the_new_engine_after_it_loads_a_model(tmp_path, mo
     engine = FakeEngine()
     u, queue = await updates(tmp_path, monkeypatch, engine)
     put_engine(tmp_path / "engine" / "backend", "b12000")
+    (tmp_path / "engine" / "vendor").mkdir()  # LM Studio's CUDA libraries, from scripts/install_engine.sh
     await u.apply()
     assert es.installed(tmp_path / "engine")["tag"] == "b13132" and engine.started == ["m.gguf"]
     assert not (tmp_path / "engine" / "backend.old").exists() and u.result["state"] == "current" and u.progress is None
+    assert not (tmp_path / "engine" / "vendor").exists()
     await queue.stop()
 
 

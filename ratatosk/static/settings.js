@@ -356,8 +356,20 @@ function speedCell(m) {
   for (const d of tuneData.results) for (const c of d.model === m.id ? d.candidates : []) {
     if (!c.error && Number(c.gen_ps) > (best ? best.c.gen_ps : 0)) best = { c, bucket: d.bucket };
   }
-  return best ? el("td", { className: "nowrap n", title: `${best.c.name}, ${best.bucket / 1024}k context`, textContent: Number(best.c.gen_ps).toFixed(1) + " tok/s" })
+  if (best) return el("td", { className: "nowrap n", title: `${best.c.name}, ${best.bucket / 1024}k context`, textContent: Number(best.c.gen_ps).toFixed(1) + " tok/s" });
+  const failed = tuneData.results.filter(d => d.model === m.id && d.state === "error").pop();
+  return failed ? el("td", { className: "n" }, el("span", { className: "pill err", title: failed.message, textContent: "won't start" }),
+      el("div", { className: "dim small", style: "max-width:14rem;text-align:right", textContent: failed.message.replace(/^.*(while starting|default settings):\s*/, "") }))
     : el("td", { className: "nowrap n dim", title: "Not benchmarked yet", textContent: "N/A" });
+}
+
+// Will it run on the GPU? The same estimate the download list uses.
+function fitPill(fit) {
+  if (!fit) return null;
+  const [text, kind, why] = fit.state === "gpu" ? ["fits the GPU", "ok", "The whole model fits in the GPU's memory: full speed."]
+    : fit.state === "ram" ? ["part in RAM: slow", "warn", "About " + gb(fit.ram_bytes) + " sits in normal memory, so it runs several times slower than a model that fits the GPU."]
+    : ["too big", "err", "Larger than the GPU and free memory together. It may still start by reading from disk, but very slowly."];
+  return el("span", { className: "pill " + kind, title: why, textContent: text });
 }
 
 function drawModels() {
@@ -373,7 +385,7 @@ function drawModels() {
     const bench = el("button", { type: "button", className: "small", textContent: "Benchmark", title: "Find the settings that make this model fastest", onclick: () => openTune(m) });
     body.append(el("tr", { className: "model" }, el("td", {}, radio),
       el("td", {}, el("b", { textContent: m.file.replace(/\.gguf$/i, "") }), el("div", { className: "caps" }, pills.length ? pills : el("span", { className: "dim", textContent: "text only" }))),
-      el("td", { className: "nowrap", textContent: gb(m.size) }), speedCell(m), el("td", {}, chips, add), el("td", { className: "nowrap" }, bench, " ", trash)));
+      el("td", { className: "nowrap" }, gb(m.size), el("div", {}, fitPill(m.fit))), speedCell(m), el("td", {}, chips, add), el("td", { className: "nowrap" }, bench, " ", trash)));
   }
 }
 
@@ -554,6 +566,11 @@ function textField(label, key, hint) {
   return el("div", { className: "frow" }, el("div", { className: "what" }, el("b", { textContent: label }), hint ? el("span", { className: "dim", textContent: hint }) : null), input);
 }
 
+function fixedField(label, key, hint) {
+  return el("div", { className: "frow" }, el("div", { className: "what" }, el("b", { textContent: label }), el("span", { className: "dim", textContent: hint })),
+    el("code", { textContent: S[key] }));
+}
+
 function checkField(label, key, hint) {
   const box = el("input", { type: "checkbox", checked: !!S[key], ariaLabel: label });
   box.onchange = () => { S[key] = box.checked; updateBar(); };
@@ -669,8 +686,9 @@ function drawFields() {
     numField("Most one picture may cost", "image_max_tokens", "tokens"));
   document.getElementById("hist-fields").replaceChildren(numField("Keep prompts and replies for the newest", "keep_content", "requests", "Older ones keep their numbers but lose their text."));
   document.getElementById("adv-fields").replaceChildren(
-    numField("Engine port", "engine_port"), textField("Engine folder", "engine_dir"),
-    numField("Settings page port", "ui_port"), textField("Data folder", "data_dir"));
+    numField("Engine port", "engine_port"), numField("Settings page port", "ui_port"),
+    fixedField("Engine folder", "engine_dir", "Ratatosk runs the program in this folder, so it is changed only in settings.json on this machine."),
+    fixedField("Data folder", "data_dir", "Changed only in settings.json on this machine."));
   const folders = document.getElementById("folder-list"); folders.replaceChildren();
   S.model_folders.forEach((f, i) => {
     const path = el("input", { type: "text", value: f.path, ariaLabel: "Model folder" });
@@ -698,10 +716,19 @@ function discard() { S = JSON.parse(S0); openDoors.clear(); drawAll(); }
 
 function drawAll() { drawDoors(); drawPriority(); drawModels(); drawFields(); updateBar(); }
 
+async function loadProblems() {
+  const list = await (await fetch("/api/problems")).json(), box = document.getElementById("prob-list");
+  box.replaceChildren(...(list.length ? list.map(p => el("div", { className: "frow" },
+      el("div", { className: "what" }, el("b", { textContent: p.where }), el("span", { className: "dim", textContent: p.message })),
+      el("span", { className: "dim nowrap", title: p.ts + " UTC", textContent: ago(p.ts) })))
+    : [el("p", { className: "dim", textContent: "Nothing has gone wrong since Ratatosk started." })]));
+  document.getElementById("prob-clear").onclick = async () => { await fetch("/api/problems/clear", { method: "POST" }); loadProblems(); };
+}
+
 async function loadSettings() {
   S = await (await fetch("/api/settings")).json(); S0 = JSON.stringify(S);
   upd = await (await fetch("/api/update")).json();
-  pollEngine();
+  pollEngine(); loadProblems();
   await loadModels(); drawAll(); pollDownloads();
   if (window.tocSync) tocSync();  // the sections just got their real heights
 }

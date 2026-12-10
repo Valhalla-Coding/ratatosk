@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import time
 from pathlib import Path
 from typing import Callable
@@ -15,6 +16,25 @@ NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW: no console
 
 class EngineError(Exception):
     pass
+
+
+GENERIC = re.compile(r"failed to (create context|create_context|load model)|exiting due to|encountered an error while trying to fit")  # wrappers around the cause
+
+
+def last_error(log_path: Path, start: int) -> str | None:
+    """The engine's own reason for a failed start: the last error line it wrote after `start`, e.g.
+    "unknown pre-tokenizer type: 'qwen4'". llama.cpp marks errors with " E " after the timestamp."""
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(start)
+            lines = f.read()[-200_000:].decode(errors="replace").splitlines()
+    except OSError:
+        return None
+    errors = [l for l in lines if re.match(r"^[\d.]+ E ", l) and not GENERIC.search(l)]
+    if not errors:
+        return None
+    text = re.sub(r"^[\d.]+ E\s+(?:[a-z]{3,4}\s+)?\w+:\s*", "", errors[-1])  # timestamp, source tag, function name
+    return re.sub(r"^(error loading model: )+", "", text).strip()[:300]
 
 
 class Engine:
@@ -62,7 +82,10 @@ class Engine:
         return argv
 
     def _env(self) -> dict:
-        libs = f"{self._settings.engine_dir}/backend:{self._settings.engine_dir}/vendor"
+        backend = Path(self._settings.engine_dir) / "backend"
+        # a build Ratatosk installed carries its own CUDA libraries; only LM Studio's copy needs the vendor folder
+        vendor = "" if (backend / "ratatosk-engine.json").exists() else f":{self._settings.engine_dir}/vendor"
+        libs = f"{backend}{vendor}"
         old = os.environ.get("LD_LIBRARY_PATH")
         return {**os.environ, "LD_LIBRARY_PATH": f"{libs}:{old}" if old else libs}
 
@@ -78,6 +101,7 @@ class Engine:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         argv = self._argv_override(model, ctx) if self._argv_override else self.argv(model, ctx, mmproj, extra)
         self.starting = (model, time.monotonic())
+        log_start = log_path.stat().st_size if log_path.exists() else 0
         try:
             try:
                 with open(log_path, "ab") as log:
@@ -87,6 +111,10 @@ class Engine:
                 raise EngineError(f"cannot start the engine: {exc}") from exc
             try:
                 await self._wait_healthy(self._proc)
+            except EngineError as exc:
+                await self.stop()
+                reason = last_error(log_path, log_start)
+                raise EngineError(f"{exc}: {reason}" if reason else str(exc)) from exc
             except BaseException:
                 await self.stop()
                 raise

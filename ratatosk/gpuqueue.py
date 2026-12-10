@@ -5,6 +5,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
+from ratatosk import problems
+
 P_RP, P_LLM, P_IMAGE, P_TUNE = 0, 1, 2, 10**6  # tuning stays behind every rule line
 
 
@@ -142,8 +144,8 @@ class GpuQueue:
             if entry.preempted and entry.job.on_preempt:
                 try:
                     await entry.job.on_preempt()
-                except Exception:  # ponytail: a failed cleanup must not stop the queue; add logging when the service logs
-                    pass
+                except Exception as exc:  # a failed cleanup must not stop the queue
+                    problems.note(f"stopping {entry.job.name}", exc)
         except Exception as exc:
             if not entry.fut.done():
                 entry.fut.set_exception(exc)  # a failing hold after the result is dropped: the future is already done

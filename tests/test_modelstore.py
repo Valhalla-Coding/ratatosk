@@ -63,6 +63,7 @@ async def test_list_shape(rig):
     assert alpha["names"] == ["cindy"] and alpha["default"] is True and by_id["beta"]["default"] is False
     assert alpha["size"] == 4 and set(alpha["capabilities"]) == {"vision", "tools", "reasoning"}
     assert alpha["capabilities"]["vision"] is True  # the shared vision file sits beside it
+    assert alpha["fit"]["state"] in ("ram", "no")  # no GPU reading here: never "fits the GPU"
 
 
 async def test_delete_removes_file_names_and_keeps_a_vision_file_another_model_uses(rig):

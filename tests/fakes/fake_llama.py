@@ -17,6 +17,7 @@ parser.add_argument("--model", default="")
 args, _ = parser.parse_known_args()
 
 if os.environ.get("FAKE_EXIT") == "1":
+    print("0.00.280.515 E llama_model_load: error loading model: error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'", flush=True)
     sys.exit(1)
 
 LOG = os.environ.get("FAKE_LOG")

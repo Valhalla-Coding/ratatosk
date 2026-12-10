@@ -59,7 +59,7 @@ async def rig(tmp_path, aiohttp_client):
 
 async def test_status_shape(rig):
     data = await (await rig.client.get("/api/status")).json()
-    assert set(data) == {"build", "queue", "engine", "images", "gpu", "now", "recent", "doors", "update"}
+    assert set(data) == {"build", "queue", "engine", "images", "gpu", "now", "problems", "recent", "doors", "update"}
     assert isinstance(data["build"], str) and data["build"]
     assert data["doors"]["11434"].items() >= {"today": 0, "last_seen": None, "busy": False}.items()
     assert data["doors"]["11434"]["name"] in {"General text", "Roleplay", "ComfyUI images"}
@@ -250,3 +250,22 @@ async def test_history_can_be_cleared_by_filter(rig):
     assert (await (await rig.client.post("/api/history/clear", json={"which": "error"})).json()) == {"deleted": 2}
     assert [r["status"] for r in rig.db.recent(9)] == ["dropped", "ok"]
     assert (await (await rig.client.post("/api/history/clear", json={"which": "all"})).json()) == {"deleted": 2}
+
+
+async def test_what_runs_a_program_cannot_be_changed_from_the_page(rig):
+    resp = await rig.client.put("/api/settings", json={"engine_dir": "/tmp/evil"})
+    assert resp.status == 400 and "engine_dir" in (await resp.json())["error"]
+    assert rig.settings.engine_dir != "/tmp/evil"
+    same = await rig.client.put("/api/settings", json={"engine_dir": rig.settings.engine_dir, "idle_minutes": 7})
+    assert same.status == 200 and rig.settings.idle_minutes == 7  # the whole settings sent back unchanged still saves
+
+
+async def test_background_problems_are_listed_and_cleared(rig):
+    from ratatosk import problems
+    problems.clear()
+    problems.note("checking for a new engine", RuntimeError("GitHub did not answer"))
+    assert (await (await rig.client.get("/api/status")).json())["problems"] == 1
+    listed = await (await rig.client.get("/api/problems")).json()
+    assert listed[0]["where"] == "checking for a new engine" and listed[0]["message"] == "GitHub did not answer"
+    await rig.client.post("/api/problems/clear")
+    assert await (await rig.client.get("/api/problems")).json() == []

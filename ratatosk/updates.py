@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 import aiohttp
 
+from ratatosk import problems
 from ratatosk.engine import NO_WINDOW
 from ratatosk.settings import Settings
 
@@ -129,7 +130,8 @@ class Updates:
         while True:
             if self.settings.update_check:
                 try:
-                    await self.check()
-                except Exception:  # ponytail: a failed check is retried tomorrow; the Check now button shows errors
-                    pass
+                    if (await self.check())["state"] == "error":
+                        problems.note("checking for a Ratatosk update", self.result["message"])
+                except Exception as exc:  # retried tomorrow
+                    problems.note("checking for a Ratatosk update", exc)
             await asyncio.sleep(DAY_SECONDS)

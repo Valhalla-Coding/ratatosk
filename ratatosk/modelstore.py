@@ -1,5 +1,6 @@
 """Model management for the Settings page: list, delete, and add by Hugging Face link."""
 import asyncio
+import os
 import itertools
 import re
 import shutil
@@ -64,7 +65,16 @@ def recommend(entries: list[dict]) -> dict | None:
 
 
 def free_ram() -> int | None:
-    """Memory available to programs, from /proc/meminfo; None where there is no such file."""
+    """Memory available to programs: /proc/meminfo on Linux, GlobalMemoryStatusEx on Windows; None if neither works."""
+    if os.name == "nt":
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                        ("avail", ctypes.c_ulonglong), ("page_total", ctypes.c_ulonglong), ("page_avail", ctypes.c_ulonglong),
+                        ("virt_total", ctypes.c_ulonglong), ("virt_avail", ctypes.c_ulonglong), ("ext", ctypes.c_ulonglong)]
+        status = Status(length=ctypes.sizeof(Status))
+        return status.avail if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else None
     try:
         with open("/proc/meminfo") as f:
             for line in f:
@@ -101,7 +111,15 @@ def add_routes(app: web.Application, ctx: AppContext, settings_path: Path, gpu_r
         return settings.hf_base_url.rstrip("/")
 
     async def list_models(_):
-        return web.json_response([describe(settings, m) for m in ctx.models_provider()])
+        gpu = await gpu_reader() if gpu_reader else None
+        vram, ram = (gpu["total_mb"] * 2**20 if gpu else None), free_ram()
+        loaded = ctx.engine.loaded
+        out = []
+        for m in ctx.models_provider():
+            # a loaded model's own memory is not free, so count it back in for that one
+            own = m.size if loaded and Path(loaded[0]) == m.path and ram is not None and not vram else 0
+            out.append({**describe(settings, m), "fit": fit_for(m.size, vram, None if ram is None else ram + own)})
+        return web.json_response(out)
 
     async def delete_model(request: web.Request):
         models = ctx.models_provider()

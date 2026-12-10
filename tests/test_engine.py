@@ -114,8 +114,8 @@ async def test_ensure_new_ctx_restarts(make_engine):
 async def test_ensure_failure_resets_state(make_engine, monkeypatch):
     monkeypatch.setenv("FAKE_EXIT", "1")
     engine = make_engine()
-    with pytest.raises(EngineError):
-        await engine.ensure(Path("a.gguf"), 8192)
+    with pytest.raises(EngineError, match="code 1 while starting: error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'"):
+        await engine.ensure(Path("a.gguf"), 8192)  # the engine's own reason, not only its exit code
     assert engine.loaded is None and engine.pid is None
 
 

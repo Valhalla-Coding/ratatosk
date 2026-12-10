@@ -15,6 +15,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ratatosk import problems
 from ratatosk.engine import NO_WINDOW
 from ratatosk.gpuqueue import P_TUNE, Job
 
@@ -109,7 +110,7 @@ def number(tag: str | None) -> int | None:
 
 
 def _server_env(folder: Path) -> dict:
-    libs = f"{folder}:{folder.parent / 'vendor'}"
+    libs = str(folder) if (folder / MARKER).exists() else f"{folder}:{folder.parent / 'vendor'}"  # see Engine._env
     return {**os.environ, "LD_LIBRARY_PATH": libs + (":" + os.environ["LD_LIBRARY_PATH"] if os.environ.get("LD_LIBRARY_PATH") else "")}
 
 
@@ -315,6 +316,7 @@ class EngineUpdates:
                 raise EngineUpdateError(f"the new engine could not start {model.id}, so the old one is back: {exc}") from exc
             raise
         await asyncio.to_thread(shutil.rmtree, self.dir / "backend.old", True)
+        await asyncio.to_thread(shutil.rmtree, self.dir / "vendor", True)  # LM Studio's libraries, unused from now on
 
     async def loop(self, first_delay: float = 120) -> None:
         await asyncio.sleep(first_delay)
@@ -322,9 +324,13 @@ class EngineUpdates:
             if self.settings.update_check and not self.applying():
                 try:
                     await self.check()
-                    if self.result["state"] == "available" and self.settings.engine_auto_update:
+                    if self.result["state"] in ("error", "broken"):
+                        problems.note("checking for a new engine", self.result["message"])
+                    elif self.result["state"] == "available" and self.settings.engine_auto_update:
                         self.task = asyncio.ensure_future(self.apply())
-                        await asyncio.gather(self.task, return_exceptions=True)  # the card shows the error
-                except Exception:  # ponytail: a failed check is retried tomorrow; Check now shows errors
-                    pass
+                        failed, = await asyncio.gather(self.task, return_exceptions=True)
+                        if isinstance(failed, Exception):
+                            problems.note("updating the engine by itself", failed)
+                except Exception as exc:  # retried tomorrow
+                    problems.note("checking for a new engine", exc)
             await asyncio.sleep(DAY_SECONDS)

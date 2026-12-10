@@ -14,7 +14,7 @@ from ratatosk.build import build_id
 from ratatosk.updates import UpdateError
 from ratatosk.engine import NO_WINDOW
 from ratatosk.imagebackend import ImageBackend, parse_call
-from ratatosk import modelstore, skills, skillstore, tuner
+from ratatosk import modelstore, problems, skills, skillstore, tuner
 from ratatosk.gateway_llm import AppContext
 from ratatosk.settings import IMAGE_BACKENDS, Settings, save_settings, settings_from_dict
 
@@ -22,6 +22,9 @@ INT_FIELDS = ("ui_port", "engine_port", "max_tokens_cap", "max_tokens_cap_plain"
               "keep_content", "image_max_tokens", "reply_reserve")
 STR_FIELDS = ("github_api_url", "github_raw_url", "engine_dir", "default_model", "data_dir", "hf_base_url")
 PORT_FIELDS = ("ui_port", "engine_port")
+# the page has no password: what decides which program runs, or where files and downloads come from, is set in
+# settings.json on the machine itself, never from the network
+LOCKED_FIELDS = ("engine_dir", "data_dir", "hf_base_url", "github_api_url", "github_raw_url")
 KINDS, PROFILES = ("llm", "image"), ("plain", "rp")
 FEATURES = ("vision", "reasoning", "tools")
 
@@ -217,6 +220,7 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
             "images": images,
             "gpu": await gpu_reader(),
             "now": await now(),
+            "problems": len(problems.recent()),
             "recent": ctx.db.recent(20),
             "doors": self_doors(),
             "update": ctx.updates.result if ctx.updates else None,
@@ -351,6 +355,9 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
         try:
             data = await request.json()
             validate_settings(data)
+            changed = [k for k in LOCKED_FIELDS if k in data and data[k] != getattr(ctx.settings, k)]
+            if changed:
+                raise ValueError(f"{', '.join(changed)} can only be changed in {settings_path.name} on this machine")
             validate_ports({**asdict(ctx.settings), **data})
         except ValueError as exc:
             return web.json_response({"error": str(exc)}, status=400)
@@ -371,6 +378,13 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
                 return web.json_response({"error": f"a door could not be opened: {exc.strerror or exc}"}, status=400)
         save_settings(ctx.settings, settings_path)
         return web.json_response(asdict(ctx.settings))
+
+    async def problem_list(_):
+        return web.json_response(problems.recent())
+
+    async def problem_clear(_):
+        problems.clear()
+        return web.json_response({})
 
     async def clear_text(_):
         ctx.db.clear_text()
@@ -406,6 +420,8 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
         app.router.add_post("/api/engine-update/apply", engine_update_apply)
     app.router.add_post("/api/history/clear-text", clear_text)
     app.router.add_post("/api/history/clear", clear_history)
+    app.router.add_get("/api/problems", problem_list)
+    app.router.add_post("/api/problems/clear", problem_clear)
     app.router.add_static("/static/", Path(__file__).parent / "static")
     app.router.add_get("/api/settings", get_settings)
     app.router.add_put("/api/settings", put_settings)

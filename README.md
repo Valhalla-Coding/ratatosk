@@ -17,7 +17,7 @@ Status: early. Built and used on one machine (Ubuntu, GTX 1070 8 GB). Expect rou
 
 - Ubuntu or Windows, ideally with an NVIDIA GPU (the memory handling reads `nvidia-smi`; without one the engine runs on the CPU)
 - Python 3.11 or newer
-- `llama-server` from llama.cpp, which the installer downloads (below). To use your own, put it in `~/ratatosk/engine/backend` or set `engine_dir`
+- `llama-server` from llama.cpp, which the installer downloads (below). To use your own, put it in `~/ratatosk/engine/backend` or set `engine_dir` in `settings.json` (the web page cannot change it, since it decides which program runs)
 - An image program, if you want pictures. Run it on a different port than the door Ratatosk opens for it (default: ComfyUI on 8189, Ratatosk on 8188). See [Image programs](#image-programs)
 - GGUF models in a folder Ratatosk can read
 
