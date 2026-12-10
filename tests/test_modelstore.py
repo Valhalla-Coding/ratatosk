@@ -176,7 +176,7 @@ def test_fit_says_gpu_ram_or_no_and_recommends_the_best_that_fits_the_gpu():
 
 
 async def test_find_labels_every_file_with_its_fit_and_one_recommendation(rig, monkeypatch):
-    monkeypatch.setattr(modelstore, "free_ram", lambda: 16 * 2**30)
+    monkeypatch.setattr(modelstore, "model_ram", lambda: 16 * 2**30)
     data = await (await rig.client.post("/api/models/find", json={"url": "owner/repo"})).json()
     assert all(f["fit"]["state"] == "ram" for f in data["files"])  # the test rig has no GPU
     assert [f["recommended"] for f in data["files"]] == [True, False]  # the smaller of the two spills less

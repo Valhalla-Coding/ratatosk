@@ -1,6 +1,5 @@
 """Model management for the Settings page: list, delete, and add by Hugging Face link."""
 import asyncio
-import os
 import itertools
 import re
 import shutil
@@ -10,6 +9,7 @@ import aiohttp
 from aiohttp import web
 
 from ratatosk.gateway_llm import AppContext
+from ratatosk.machine import psutil
 from ratatosk.models import SHARD, Model
 from ratatosk.settings import Settings, save_settings
 
@@ -64,25 +64,10 @@ def recommend(entries: list[dict]) -> dict | None:
     return min(spills, key=lambda e: e["size"]) if spills else None
 
 
-def free_ram() -> int | None:
-    """Memory available to programs: /proc/meminfo on Linux, GlobalMemoryStatusEx on Windows; None if neither works."""
-    if os.name == "nt":
-        import ctypes
-
-        class Status(ctypes.Structure):
-            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
-                        ("avail", ctypes.c_ulonglong), ("page_total", ctypes.c_ulonglong), ("page_avail", ctypes.c_ulonglong),
-                        ("virt_total", ctypes.c_ulonglong), ("virt_avail", ctypes.c_ulonglong), ("ext", ctypes.c_ulonglong)]
-        status = Status(length=ctypes.sizeof(Status))
-        return status.avail if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else None
-    try:
-        with open("/proc/meminfo") as f:
-            for line in f:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) * 1024
-    except (OSError, ValueError, IndexError):
-        pass
-    return None
+def model_ram() -> int | None:
+    """RAM a model may spill into: all of it but 2 GB for the system. Not what is free this moment, which swings with
+    what is loaded (a loaded model would count against itself)."""
+    return max(0, psutil.virtual_memory().total - 2 * GIB) if psutil else None
 
 
 def _error(status: int, message: str) -> web.Response:
@@ -112,14 +97,8 @@ def add_routes(app: web.Application, ctx: AppContext, settings_path: Path, gpu_r
 
     async def list_models(_):
         gpu = await gpu_reader() if gpu_reader else None
-        vram, ram = (gpu["total_mb"] * 2**20 if gpu else None), free_ram()
-        loaded = ctx.engine.loaded
-        out = []
-        for m in ctx.models_provider():
-            # a loaded model's own memory is not free, so count it back in for that one
-            own = m.size if loaded and Path(loaded[0]) == m.path and ram is not None and not vram else 0
-            out.append({**describe(settings, m), "fit": fit_for(m.size, vram, None if ram is None else ram + own)})
-        return web.json_response(out)
+        vram, ram = (gpu["total_mb"] * 2**20 if gpu else None), model_ram()
+        return web.json_response([{**describe(settings, m), "fit": fit_for(m.size, vram, ram)} for m in ctx.models_provider()])
 
     async def delete_model(request: web.Request):
         models = ctx.models_provider()
@@ -170,7 +149,7 @@ def add_routes(app: web.Application, ctx: AppContext, settings_path: Path, gpu_r
         found = [{"file": f["path"], "size": (f.get("lfs") or {}).get("size") or f.get("size", 0)}
                  for f in tree if f.get("type") == "file" and f["path"].lower().endswith(".gguf")]
         gpu = await gpu_reader() if gpu_reader else None
-        vram, ram = (gpu["total_mb"] * 2**20 if gpu else None), free_ram()
+        vram, ram = (gpu["total_mb"] * 2**20 if gpu else None), model_ram()
         entries = group_files([f for f in found if "mmproj" not in f["file"].lower()])
         for e in entries:
             e["fit"] = fit_for(e["size"], vram, ram)

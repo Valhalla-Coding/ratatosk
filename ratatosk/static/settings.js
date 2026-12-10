@@ -367,8 +367,10 @@ function speedCell(m) {
 function fitPill(fit) {
   if (!fit) return null;
   const [text, kind, why] = fit.state === "gpu" ? ["fits the GPU", "ok", "The whole model fits in the GPU's memory: full speed."]
-    : fit.state === "ram" ? ["part in RAM: slow", "warn", "About " + gb(fit.ram_bytes) + " sits in normal memory, so it runs several times slower than a model that fits the GPU."]
-    : ["too big", "err", "Larger than the GPU and free memory together. It may still start by reading from disk, but very slowly."];
+    : fit.state === "ram" ? ["part in RAM", "warn", "About " + gb(fit.ram_bytes) + " sits in normal memory. Slower than a model that fits the GPU; " +
+      "how much slower depends on the model: mixture-of-experts models (A3B and the like) lose far less than dense ones. The benchmark shows the real speed."]
+    : ["bigger than RAM", "warn", "Bigger than the GPU and RAM together, so the engine reads parts from disk as it goes. Dense models get very slow; " +
+      "mixture-of-experts models (A3B and the like) can still be usable. The benchmark shows the real speed."];
   return el("span", { className: "pill " + kind, title: why, textContent: text });
 }
 
@@ -522,7 +524,7 @@ async function findFiles() {
     go.textContent = picked.length ? `Download selected (${picked.length}, ${gb(total)})` : "Download selected";
     go.disabled = !picked.length;
   };
-  const verdict = f => f.fit.state === "gpu" ? ["fits on the GPU", "ok"] : f.fit.state === "ram" ? ["about " + gb(f.fit.ram_bytes) + " in RAM", "warn"] : ["too big for this machine", "err"];
+  const verdict = f => f.fit.state === "gpu" ? ["fits on the GPU", "ok"] : f.fit.state === "ram" ? ["about " + gb(f.fit.ram_bytes) + " in RAM", "warn"] : ["bigger than RAM: reads from disk", "warn"];
   const rows = data.files.map(f => {
     const box = el("input", { type: "checkbox", checked: chosen.has(f.file), ariaLabel: f.name });
     box.onchange = () => { box.checked ? chosen.add(f.file) : chosen.delete(f.file); refreshGo(); };
