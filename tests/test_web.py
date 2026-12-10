@@ -228,13 +228,14 @@ def test_a_program_running_in_a_virtualenv_is_named_after_its_folder():
 async def test_now_says_what_the_running_job_is_doing(rig):
     assert (await (await rig.client.get("/api/status")).json())["now"] is None
     hold = asyncio.Event()
-    task = asyncio.ensure_future(rig.queue.submit(Job("llm:alpha", 1, hold.wait, door=11434, who="me")))
+    task = asyncio.ensure_future(rig.queue.submit(Job("llm:alpha", 1, hold.wait, door=11434, who="me", tokens=20000)))
     await asyncio.sleep(0.05)
     rig.engine.starting = (Path("/m/alpha.gguf"), time.monotonic())
     now = (await (await rig.client.get("/api/status")).json())["now"]
     assert (now["phase"], now["file"], now["who"]) == ("loading", "alpha.gguf", "me")
     rig.engine.starting, rig.engine.live = None, {"prompt": 600, "read": 200, "cached": 0, "written": 0, "left": 100}
-    assert (await (await rig.client.get("/api/status")).json())["now"]["phase"] == "reading"
+    now = (await (await rig.client.get("/api/status")).json())["now"]
+    assert now["phase"] == "reading" and now["progress"]["prompt"] == 20000  # the engine only reports the chunk it reached
     rig.engine.live = {**rig.engine.live, "read": 600, "written": 7}
     now = (await (await rig.client.get("/api/status")).json())["now"]
     assert now["phase"] == "writing" and now["progress"]["written"] == 7

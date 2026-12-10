@@ -204,7 +204,12 @@ const secs = n => n < 90 ? Math.round(n) + " s" : Math.floor(n / 60) + " min " +
 function drawGpu(d) {
   const seg = $("gpu-seg"), legend = $("gpu-legend"), note = $("engine-note");
   seg.replaceChildren(); legend.replaceChildren(); note.textContent = "";
-  if (!d.gpu) { $("gpu-big").textContent = "no GPU reading"; return; }
+  if (!d.gpu) {
+    $("gpu-big").textContent = "no GPU reading";
+    note.textContent = "nvidia-smi gives no answer. If this machine has an NVIDIA card, its driver is not working and models run on the CPU, " +
+      "many times slower. After a driver update, restarting the machine usually fixes it.";
+    return;
+  }
   const total = d.gpu.total_mb, used = d.gpu.used_mb;
   $("gpu-big").replaceChildren((used / 1024).toFixed(1) + " ", el("small", { textContent: "of " + (total / 1024).toFixed(1) + " GB in use" }));
   const big = (d.gpu.processes || []).filter(p => p.mb >= 100);
@@ -261,16 +266,13 @@ function drawQueue(d) {
 }
 
 const n = v => Number(v || 0).toLocaleString("sv-SE");
-let speed = { id: null };  // tokens per second from one refresh to the next, smoothed
+let speed = { id: null };  // where counting started for this job and phase
 
 function rate(j, key, count) {
+  // averaged from the first reading: the prompt count moves in steps of 2,048, so a reading-to-reading rate falls to 0 between steps
   const t = performance.now() / 1000;
-  if (speed.id !== j.id || speed.key !== key || count < speed.count) speed = { id: j.id, key, count, t, rate: null };
-  else if (t - speed.t >= 1.5) {
-    const r = (count - speed.count) / (t - speed.t);
-    speed = { ...speed, count, t, rate: speed.rate === null ? r : 0.6 * speed.rate + 0.4 * r };
-  }
-  return speed.rate;
+  if (speed.id !== j.id || speed.key !== key || count < speed.count0) speed = { id: j.id, key, count0: count, t0: t };
+  return count > speed.count0 && t > speed.t0 ? (count - speed.count0) / (t - speed.t0) : null;
 }
 
 function bar(fraction) { return el("div", { className: "bar", role: "progressbar", ariaValueMin: 0, ariaValueMax: 100, ariaValueNow: Math.round(100 * fraction) }, el("i", { style: "width:" + (100 * fraction).toFixed(1) + "%" })); }
@@ -289,7 +291,7 @@ function drawNow(d) {
   } else if (j.phase === "reading") {
     const todo = Math.max(1, p.prompt - (p.cached || 0)), done = Math.max(0, p.read - (p.cached || 0)), r = rate(j, "read", p.read);
     say = "Reading the prompt: " + n(p.read) + " of " + n(p.prompt) + " tokens";
-    sub = [p.cached ? n(p.cached) + " were already in memory" : "", r ? r.toFixed(0) + " tokens/s" : "measuring speed…",
+    sub = [p.cached ? n(p.cached) + " were already in memory" : "", r ? (r < 10 ? r.toFixed(1) : r.toFixed(0)) + " tokens/s" : "measuring speed…",
       r ? "about " + secs((p.prompt - p.read) / r) + " left" : ""].filter(Boolean).join(" \u00b7 ");
     meter = bar(Math.min(1, done / todo));
   } else if (j.phase === "writing") {

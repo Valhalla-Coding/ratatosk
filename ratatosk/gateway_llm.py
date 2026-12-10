@@ -273,7 +273,7 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
                 return resp
 
         try:
-            return await ctx.scheduler.run_llm(rank_of(request), model, needed, forward)
+            return await ctx.scheduler.run_llm(rank_of(request), model, needed, forward, prompt_tokens)
         except Preempted as exc:
             status, error = "dropped", str(exc)
             if not reply_started:

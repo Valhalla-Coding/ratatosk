@@ -50,7 +50,8 @@ class Scheduler:
             except Exception:  # ponytail: an image program down or busy; carry on, a failed engine start will say if memory is short
                 pass
 
-    async def run_llm(self, rank: "Rank | int", model: Model, needed: int, handler: Callable[[str], Awaitable[Any]]) -> Any:
+    async def run_llm(self, rank: "Rank | int", model: Model, needed: int, handler: Callable[[str], Awaitable[Any]],
+                      prompt_tokens: int = 0) -> Any:
         rank = _as_rank(rank)
 
         async def run():
@@ -74,7 +75,7 @@ class Scheduler:
             finally:
                 self._last_activity = self.clock()
 
-        return await self.queue.submit(Job(f"llm:{model.id}", rank.priority, run, preempt=rank.preempt, owner=rank.label, door=rank.door, who=rank.who))
+        return await self.queue.submit(Job(f"llm:{model.id}", rank.priority, run, preempt=rank.preempt, owner=rank.label, door=rank.door, who=rank.who, tokens=prompt_tokens))
 
     async def run_image(self, handler: Callable[[], Awaitable[Any]], rank: "Rank | int" = P_IMAGE, backend: Any = None, grace: float = 0) -> Any:
         """`backend` is the image door's program (anything with pending() and interrupt()); without one, `self.images` stands in."""

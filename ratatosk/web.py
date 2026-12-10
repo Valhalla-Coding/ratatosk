@@ -235,6 +235,8 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
             model, since = ctx.engine.starting
             return {**run, "phase": "loading", "file": Path(model).name, "loading_seconds": round(time.monotonic() - since, 1)}
         progress = await ctx.engine.progress()
+        if progress:
+            progress["prompt"] = max(progress["prompt"] or 0, run["tokens"])
         phase = "starting" if progress is None else "writing" if progress["written"] else "reading"
         return {**run, "phase": phase, "progress": progress}
 

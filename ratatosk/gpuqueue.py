@@ -18,6 +18,7 @@ class Job:
     owner: str = ""  # who is asking; named in the error the cancelled job's caller gets
     door: int | None = None  # the port it came in on, for the "busy" light in the UI
     who: str = ""  # "address · program" of the client, shown in the queue
+    tokens: int = 0  # prompt length as Ratatosk counted it; llama-server only reports the part it has reached
     on_preempt: Callable[[], Awaitable[None]] | None = None  # cleanup if THIS job is cancelled by another (e.g. tell ComfyUI to stop)
 
 
@@ -81,7 +82,7 @@ class GpuQueue:
         now = time.monotonic()
         waiting = [e for _, _, e in sorted(self._heap) if not e.dead]
         run = self._running
-        job = lambda e, state, since: {"name": e.job.name, "state": state, "door": e.job.door, "who": e.job.who, "seconds": round(now - since, 1), "id": e.id}
+        job = lambda e, state, since: {"name": e.job.name, "state": state, "door": e.job.door, "who": e.job.who, "seconds": round(now - since, 1), "id": e.id, "tokens": e.job.tokens}
         jobs = ([job(run, "running", run.started)] if run else []) + [job(e, "waiting", e.submitted) for e in waiting]
         return {"running": run.job.name if run else None, "pending": [e.job.name for e in waiting], "jobs": jobs}
 

@@ -144,7 +144,7 @@ async def test_snapshot_names_the_client_and_door(q):
     gate = asyncio.Event()
     job = asyncio.create_task(q.submit(Job("llm:m", P_RP, gate.wait, door=11435, who="192.168.1.12 · node-fetch")))
     await asyncio.sleep(0.01)
-    assert q.snapshot()["jobs"][0] | {"seconds": 0} == {"name": "llm:m", "state": "running", "door": 11435, "who": "192.168.1.12 · node-fetch", "seconds": 0, "id": 0}
+    assert q.snapshot()["jobs"][0] | {"seconds": 0} == {"name": "llm:m", "state": "running", "door": 11435, "who": "192.168.1.12 · node-fetch", "seconds": 0, "id": 0, "tokens": 0}
     gate.set()
     await job
 
