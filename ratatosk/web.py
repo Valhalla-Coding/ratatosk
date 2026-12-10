@@ -137,7 +137,7 @@ def validate_settings(data) -> None:
     for key in PORT_FIELDS:
         if key in data and not _is_port(data[key]):
             raise ValueError(f"{key} must be a port number from 1 to 65535")
-    for key in ("mmproj_on_gpu", "update_check"):
+    for key in ("mmproj_on_gpu", "update_check", "engine_auto_update"):
         if key in data and not isinstance(data[key], bool):
             raise ValueError(f"{key} must be true or false")
     if "tuned_off" in data and not (isinstance(data["tuned_off"], list) and all(isinstance(x, str) for x in data["tuned_off"])):
@@ -229,7 +229,8 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
             return None
         name = run["name"]
         if not name.startswith("llm:"):
-            phase = "picture" if name == "image" else "unloading" if name == "idle-stop" else "benchmark" if name.startswith("tune:") else "other"
+            phase = ("picture" if name == "image" else "unloading" if name == "idle-stop" else "benchmark" if name.startswith("tune:")
+                     else "engine" if name == "engine-update" else "other")
             return {**run, "phase": phase}
         if ctx.engine.starting:
             model, since = ctx.engine.starting
@@ -293,6 +294,22 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
             asyncio.get_running_loop().call_later(2, ctx.restart)  # long enough for the page to see "Restarting"
 
         ctx.updates.task = asyncio.ensure_future(go())
+        return web.json_response({"started": True}, status=202)
+
+    async def engine_update_state(_):
+        eu = ctx.engine_updates
+        return web.json_response({**(eu.result or {}), "progress": eu.progress} if eu else {})
+
+    async def engine_update_check(_):
+        return web.json_response(await ctx.engine_updates.check())
+
+    async def engine_update_apply(_):
+        """Download the newest llama.cpp now; it is swapped in when no request needs the GPU."""
+        eu = ctx.engine_updates
+        if eu.applying():
+            return web.json_response({"error": "an engine update is already running"}, status=409)
+        eu.task = asyncio.ensure_future(eu.apply())
+        eu.task.add_done_callback(lambda t: t.cancelled() or t.exception())  # the card shows the error; no "never retrieved" noise
         return web.json_response({"started": True}, status=202)
 
     async def test_image_door(request: web.Request):
@@ -383,6 +400,10 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
     app.router.add_post("/api/engine/unload", engine_unload)
     app.router.add_post("/api/queue/cancel", queue_cancel)
     app.router.add_post("/api/update/apply", update_apply)
+    if ctx.engine_updates:
+        app.router.add_get("/api/engine-update", engine_update_state)
+        app.router.add_post("/api/engine-update/check", engine_update_check)
+        app.router.add_post("/api/engine-update/apply", engine_update_apply)
     app.router.add_post("/api/history/clear-text", clear_text)
     app.router.add_post("/api/history/clear", clear_history)
     app.router.add_static("/static/", Path(__file__).parent / "static")

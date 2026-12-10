@@ -613,10 +613,53 @@ function drawUpdates() {
     upd.state === "available" ? updateButton() : check);  // a check is pointless once an update is known
 }
 
+let eng = {}, engPoll = null;
+
+async function pollEngine() {
+  clearTimeout(engPoll);
+  try { eng = await (await fetch("/api/engine-update")).json(); } catch (e) { /* the service is restarting */ }
+  drawEngineUpdates();
+  if (eng.progress && !eng.progress.error) engPoll = setTimeout(pollEngine, 1500);
+}
+
+function drawEngineUpdates() {
+  const box = document.getElementById("eng-box"), run = eng.progress, have = eng.installed, l = eng.latest, g = eng.gpu;
+  if (!box) return;
+  const btn = (text, cls, url, ask) => {
+    const b = el("button", { type: "button", className: cls, textContent: text });
+    b.onclick = async () => {
+      if (ask && !confirm(ask)) return;
+      b.disabled = true; b.textContent = url.endsWith("check") ? "Checking…" : "Starting…";
+      const res = await fetch(url, { method: "POST" });
+      if (!res.ok) { alert((await res.json()).error || "That failed."); }
+      pollEngine();
+    };
+    return b;
+  };
+  const facts = [
+    "Installed: " + (!have ? "none" : (have.tag || "unknown version") + (have.build ? " (" + have.build + ")" : "")),
+    l ? "Newest that fits: " + l.tag + " (" + l.build + ")" : "",
+    g ? "GPU: " + g.name + " · driver " + g.driver + " · CUDA up to " + g.cuda : eng.state && eng.state !== "broken" ? "No NVIDIA GPU: the CPU build is used." : "",
+  ].filter(Boolean);
+  if (run && !run.error) {
+    box.replaceChildren(el("p", {}, run.step + "…" + (run.step === "Waiting for the GPU" ? " It is installed as soon as no request needs the GPU." : "")),
+      el("p", { className: "dim", textContent: facts.join(" · ") }));
+    return;
+  }
+  box.replaceChildren(
+    el("p", { className: eng.state === "available" ? "good" : eng.state === "error" || eng.state === "broken" ? "err" : "" }, eng.message || "Not checked yet since the service started."),
+    el("p", { className: "dim", textContent: facts.join(" · ") + (eng.checked ? " · checked " + ago(eng.checked) : "") }),
+    ...(run && run.error ? [el("p", { className: "err", textContent: "The engine update failed while " + run.step.toLowerCase() + ": " + run.error })] : []),
+    eng.state === "available"
+      ? btn("Update engine now", "act", "/api/engine-update/apply", "Download the newest llama.cpp now? It is swapped in when no request needs the GPU, and tested by loading the default model; if that fails, the old engine is put back.")
+      : btn("Check now", "small", "/api/engine-update/check"));
+}
+
 function drawFields() {
   document.getElementById("upd-fields").replaceChildren(
-    checkField("Look for updates once a day", "update_check", "Asks GitHub only; nothing about your setup is sent."));
-  drawUpdates();
+    checkField("Look for updates once a day", "update_check", "Asks GitHub only; nothing about your setup is sent."),
+    checkField("Keep the engine up to date by itself", "engine_auto_update", "Installs a newer llama.cpp when the daily check finds one. The old engine comes back if the new one cannot load a model."));
+  drawUpdates(); drawEngineUpdates();
   document.getElementById("gpu-fields").replaceChildren(
     numField("Unload the model when idle for", "idle_minutes", "minutes", "Frees the GPU for images."),
     numField("Tell an image app \"GPU busy\" after waiting", "image_wait_seconds", "seconds"));
@@ -658,6 +701,7 @@ function drawAll() { drawDoors(); drawPriority(); drawModels(); drawFields(); up
 async function loadSettings() {
   S = await (await fetch("/api/settings")).json(); S0 = JSON.stringify(S);
   upd = await (await fetch("/api/update")).json();
+  pollEngine();
   await loadModels(); drawAll(); pollDownloads();
   if (window.tocSync) tocSync();  // the sections just got their real heights
 }

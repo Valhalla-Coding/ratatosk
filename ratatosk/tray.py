@@ -19,7 +19,7 @@ def status_text(snapshot: dict, loaded: tuple | None) -> str:
     else:
         name = running["name"]
         doing = ("writing with " + name[4:] if name.startswith("llm:") else "making a picture" if name == "image"
-                 else "unloading the model" if name == "idle-stop" else name)
+                 else "unloading the model" if name == "idle-stop" else "updating the engine" if name == "engine-update" else name)
         text = f"{doing} ({round(running['seconds'])} s)" + (f", {waiting} waiting" if waiting else "")
     text = "Ratatosk: " + text
     return text if len(text) <= TIP_MAX else text[:TIP_MAX - 1] + "…"

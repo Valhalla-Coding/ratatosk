@@ -174,7 +174,9 @@
           <details><summary>Advanced: threads, context reserve, picture size</summary><div id="gpu-adv"></div></details></div>
         <div class="card" id="s-history"><h2>History</h2><p class="lead">What the Home tab remembers.</p><div id="hist-fields"></div>
           <p><button type="button" class="small" id="clear-btn">Clear all stored text now</button> <span class="dim" id="clear-msg"></span></p></div>
-        <div class="card" id="s-updates"><h2>Updates</h2><p class="lead">Ratatosk can look on GitHub for commits this copy does not have yet. It only tells you; it never installs anything.</p><div id="upd-fields"></div><div id="upd-box"></div></div>
+        <div class="card" id="s-updates"><h2>Updates</h2><p class="lead">Ratatosk looks on GitHub once a day for a newer Ratatosk and a newer llama.cpp engine. Nothing about your setup is sent.</p><div id="upd-fields"></div>
+          <h3>Ratatosk</h3><div id="upd-box"></div>
+          <h3>Engine (llama.cpp)</h3><div id="eng-box"></div></div>
         <div class="card" id="s-advanced"><h2>Advanced</h2>
           <details><summary>Addresses and folders (leave alone unless you moved something)</summary><div id="adv-fields"></div></details>
           <details><summary>Edit the raw settings</summary><p class="dim small">For anything not shown above, for example request_defaults. Apply puts it on the page; Save writes it.</p>
@@ -301,7 +303,7 @@ function drawNow(d) {
     meter = bar(p.written / Math.max(1, p.written + p.left));
   } else {
     say = { starting: "Getting " + model + " ready", picture: "Making a picture", unloading: "Unloading the model to free the GPU",
-            benchmark: "Benchmarking " + j.name.replace(/^tune:/, "") }[j.phase] || j.name;
+            benchmark: "Benchmarking " + j.name.replace(/^tune:/, ""), engine: "Installing the new llama.cpp engine and test-loading a model" }[j.phase] || j.name;
   }
   const door = (d.doors || {})[j.door]?.name;
   box.append(el("div", { className: "say", textContent: say }), meter, sub ? el("div", { className: "sub", textContent: sub }) : null,

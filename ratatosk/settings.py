@@ -68,6 +68,7 @@ class Settings:
     github_api_url: str = "https://api.github.com"  # where "add a skill" and the update check look; changed in tests
     github_raw_url: str = "https://raw.githubusercontent.com"
     update_check: bool = True  # look for new commits on GitHub once a day; the Check now button works either way
+    engine_auto_update: bool = True  # install a newer llama.cpp by itself when the daily check finds one
     priority: list | None = None  # ordered lines, first goes first; None means default_priority(routes), [] means no lines
 
     def rules(self) -> list[dict]:

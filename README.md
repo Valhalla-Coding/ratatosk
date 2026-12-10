@@ -33,7 +33,7 @@ Download or clone this folder, then run the installer for your system:
 powershell -ExecutionPolicy Bypass -File install.ps1        # Windows
 ```
 
-It makes a virtualenv, installs Ratatosk, downloads the newest llama.cpp build into `~/ratatosk/engine` (the CUDA 12 build for cards older than Turing such as a GTX 10-series, the newest CUDA build for newer cards, the CPU build without an NVIDIA GPU; `RATATOSK_CUDA=12` or `13` forces one, for example when the driver is too old for CUDA 13), and then asks two things:
+It makes a virtualenv, installs Ratatosk, downloads the newest llama.cpp build into `~/ratatosk/engine` (the newest CUDA build the driver supports, CUDA 12 at most for cards older than Turing such as a GTX 10-series, and the CPU build without an NVIDIA GPU; `RATATOSK_CUDA=12` caps it). After that, Settings > Updates keeps llama.cpp up to date: once a day it looks for a newer build, swaps it in when no request needs the GPU, and puts the old one back if the new one cannot load the default model, and then asks two things:
 
 - **Run in the background?** Yes: a systemd user service on Ubuntu, a hidden `pythonw` process on Windows. No: it runs in the terminal you are in and Ctrl+C stops it.
 - **Start at boot?** Ubuntu: enables the service and lingering, so it starts before you log in. Windows: a scheduled task that starts at login (with a window unless you chose hidden). Run the installer again to change either answer.

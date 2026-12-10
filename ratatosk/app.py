@@ -12,6 +12,7 @@ from ratatosk import tray
 from ratatosk.build import build_id
 from ratatosk.db import Db
 from ratatosk.engine import Engine
+from ratatosk.enginestore import EngineUpdates
 from ratatosk.gateway_image import make_image_app
 from ratatosk.gateway_llm import AppContext, make_llm_app
 from ratatosk.gpuqueue import GpuQueue
@@ -31,15 +32,16 @@ class Service:
     session: aiohttp.ClientSession
     idle_task: asyncio.Task
     update_task: asyncio.Task
+    engine_task: asyncio.Task
     doors: dict = field(default_factory=dict)  # port -> (what it was built from, its runner)
     ui_runner: object = None
     restart: asyncio.Event = field(default_factory=asyncio.Event)  # set after an update
     open_doors: object = None  # async callable: make the listening doors match the settings
 
     async def stop(self) -> None:
-        for task in (self.idle_task, self.update_task):
+        for task in (self.idle_task, self.update_task, self.engine_task):
             task.cancel()
-        await asyncio.gather(self.idle_task, self.update_task, return_exceptions=True)
+        await asyncio.gather(self.idle_task, self.update_task, self.engine_task, return_exceptions=True)
         for _, runner in [*self.doors.values(), (None, self.ui_runner)]:
             if runner:
                 await runner.cleanup()
@@ -61,9 +63,11 @@ async def start(settings_path: Path) -> Service:
                      Updates(settings, session, build_id()))
     ctx.tuner = Tuner(settings, scheduler, engine, ctx.db, ctx.models_provider)
     scheduler.tuned = ctx.tuner.applied
+    ctx.engine_updates = EngineUpdates(settings, engine, scheduler, ctx.models_provider)
     queue.start()
     loop = asyncio.get_running_loop()
-    service = Service(engine, queue, session, loop.create_task(scheduler.idle_loop()), loop.create_task(ctx.updates.loop()))
+    service = Service(engine, queue, session, loop.create_task(scheduler.idle_loop()), loop.create_task(ctx.updates.loop()),
+                      loop.create_task(ctx.engine_updates.loop()))
     built_from = lambda r: (r.kind, r.profile, r.backend, tuple(r.job_paths), r.lan_only)  # a change in any of these needs a new listener
 
     async def open_doors() -> None:
