@@ -52,8 +52,20 @@ def _blocks_text(content) -> str:
         return content
     if not isinstance(content, list):
         return ""
-    return " ".join("" if not isinstance(p, dict) else "[image]" if p.get("type") in PICTURE_TYPES else str(p.get("text", ""))
-                    for p in content)
+    return " ".join(_block_text(p) for p in content)
+
+
+def _block_text(p) -> str:
+    """Everything in a block or message that the model reads: text, earlier thinking, tool calls and their results.
+    Agents carry most of their prompt in these, so leaving them out undercounts badly."""
+    if not isinstance(p, dict):
+        return ""
+    if p.get("type") in PICTURE_TYPES:
+        return "[image]"
+    parts = [p[k] for k in ("text", "thinking", "reasoning_content", "reasoning", "arguments", "output") if isinstance(p.get(k), str)]
+    parts += [json.dumps(p[k]) for k in ("input", "tool_calls", "function") if isinstance(p.get(k), (dict, list))]  # tool use
+    parts += [_blocks_text(p[k]) for k in ("content", "summary") if isinstance(p.get(k), (str, list))]  # tool results, nested
+    return " ".join(x for x in parts if x)
 
 
 def _prompt_text(body: dict) -> str:
@@ -64,7 +76,7 @@ def _prompt_text(body: dict) -> str:
         if isinstance(value, str):
             parts.append(value)
         elif isinstance(value, list):
-            parts.extend(_blocks_text(m.get("content")) if isinstance(m, dict) else "" for m in value)
+            parts.extend(_block_text(m) for m in value)
     for key in ("prompt", "input_prefix", "input_suffix"):  # completions, llama.cpp native, infill
         value = body.get(key)
         if isinstance(value, str):
@@ -241,7 +253,9 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
         text = _prompt_text(body)
         if body.get("tools"):  # coding agents send thousands of tokens of tool definitions; they fill the context too
             text += "\n" + json.dumps(body["tools"])
-        prompt_tokens = await ctx.engine.count_tokens(text)
+        prompt_tokens = await ctx.engine.count_chat(body) if request.path == "/v1/chat/completions" else None
+        if prompt_tokens is None:
+            prompt_tokens = await ctx.engine.count_tokens(text)
         if prompt_tokens is None:
             prompt_tokens = len(text) // 3
         prompt_tokens += pictures * ctx.settings.image_max_tokens  # the engine cannot count these ahead; assume the most

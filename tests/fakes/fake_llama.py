@@ -92,7 +92,9 @@ async def props(_):
 
 async def quick(request):
     log({"event": "quick", "path": request.path, "pid": os.getpid()})
-    answers = {"/detokenize": {"content": "x"}, "/apply-template": {"prompt": "templated"}, "/slots": [{"id": 0}], "/lora-adapters": []}
+    if request.path == "/apply-template":  # the whole request, as words, stands in for the rendered template
+        return web.json_response({"prompt": "template " + json.dumps(await request.json()).replace('"', " ")})
+    answers = {"/detokenize": {"content": "x"}, "/slots": [{"id": 0}], "/lora-adapters": []}
     return web.json_response(answers[request.path])
 
 

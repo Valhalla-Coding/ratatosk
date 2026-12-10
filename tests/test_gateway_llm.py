@@ -420,7 +420,7 @@ async def test_tokenize_starts_the_engine_when_there_is_none(rig, aiohttp_client
 
 async def test_template_detokenize_and_slots_are_passed_on(rig, aiohttp_client):
     client = await client_for(aiohttp_client, rig)
-    assert (await (await client.post("/apply-template", json={"messages": []})).json())["prompt"] == "templated"
+    assert (await (await client.post("/apply-template", json={"messages": []})).json())["prompt"].startswith("template ")
     assert (await (await client.post("/detokenize", json={"tokens": [1]})).json())["content"] == "x"
     assert await (await client.get("/slots")).json() == [{"id": 0}]
 
@@ -557,3 +557,19 @@ async def test_ollama_model_list_answers_the_probes(rig, aiohttp_client):
     assert [m["name"] for m in tags["models"]] == ["alpha"] and tags["models"][0]["size"] == 1
     assert (await (await client.get("/api/ps")).json()) == {"models": []}  # nothing loaded yet
     assert (await client.get("/models")).status == 200
+
+
+def test_prompt_text_counts_what_agents_send():
+    """Tool calls, their results and earlier thinking are most of an agent's prompt; leaving them out undercounted
+    a 64 000 token request as 50 000, and its reply ran out of room."""
+    from ratatosk.gateway_llm import _prompt_text
+    openai = {"messages": [
+        {"role": "assistant", "content": "", "reasoning_content": "THINKING", "tool_calls": [{"function": {"name": "read", "arguments": "{\"path\": \"ARGS\"}"}}]},
+        {"role": "tool", "content": "RESULT"}]}
+    anthropic = {"messages": [{"role": "assistant", "content": [{"type": "thinking", "thinking": "THINKING"}, {"type": "tool_use", "input": {"path": "ARGS"}}]},
+                              {"role": "user", "content": [{"type": "tool_result", "content": [{"type": "text", "text": "RESULT"}]}]}]}
+    responses = {"input": [{"type": "reasoning", "summary": [{"type": "summary_text", "text": "THINKING"}]},
+                           {"type": "function_call", "name": "read", "arguments": "ARGS"}, {"type": "function_call_output", "output": "RESULT"}]}
+    for body in (openai, anthropic, responses):
+        text = _prompt_text(body)
+        assert all(w in text for w in ("THINKING", "ARGS", "RESULT")), text

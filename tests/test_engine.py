@@ -137,6 +137,18 @@ async def test_count_tokens(make_engine):
         await engine.stop()
 
 
+async def test_count_chat_counts_what_the_template_adds(make_engine):
+    engine = make_engine()
+    call = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "write", "arguments": "a b c d e f g h i j"}}]}
+    body = {"messages": [{"role": "user", "content": "hi"}, call]}
+    assert await engine.count_chat(body) is None  # not running
+    try:
+        await engine.ensure(Path("a.gguf"), 8192)
+        assert await engine.count_chat(body) > await engine.count_tokens("hi") + 10  # the tool call's arguments count
+    finally:
+        await engine.stop()
+
+
 async def test_stop_kills_process(make_engine):
     engine = make_engine()
     await engine.ensure(Path("a.gguf"), 8192)

@@ -163,6 +163,19 @@ class Engine:
         except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, ValueError):
             return None
 
+    async def count_chat(self, body: dict) -> int | None:
+        """Exact length of a chat request as the model will read it: the engine renders it with the chat template
+        (tool definitions, earlier tool calls and thinking included), then counts that. None if it cannot."""
+        if self.pid is None:
+            return None
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(f"{self.url}/apply-template", json=body, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                    prompt = (await resp.json())["prompt"]
+        except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, ValueError, TypeError):
+            return None
+        return await self.count_tokens(prompt)
+
     async def progress(self) -> dict | None:
         """How far the running request is: prompt tokens read of all, reply tokens written. None if nothing runs."""
         if self.pid is None:
