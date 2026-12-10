@@ -59,7 +59,7 @@ async def rig(tmp_path, aiohttp_client):
 
 async def test_status_shape(rig):
     data = await (await rig.client.get("/api/status")).json()
-    assert set(data) == {"build", "queue", "engine", "images", "gpu", "machine", "now", "problems", "recent", "doors", "update"}
+    assert set(data) == {"build", "queue", "engine", "images", "gpu", "machine", "now", "problems", "recent", "doors", "update", "engine_update"}
     assert isinstance(data["build"], str) and data["build"]
     assert data["doors"]["11434"].items() >= {"today": 0, "last_seen": None, "busy": False}.items()
     assert data["doors"]["11434"]["name"] in {"General text", "Roleplay", "ComfyUI images"}

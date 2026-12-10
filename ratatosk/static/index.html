@@ -91,6 +91,12 @@
   #msg { margin-left:.8rem; } .ok { color:var(--good); } .err { color:var(--bad); } .dim { color:var(--dim); }
   .card h2 { display:flex; justify-content:space-between; align-items:center; gap:.5rem; } .card h2 > span { text-transform:none; letter-spacing:0; font-weight:400; }
   .big-n { font-size:1.6rem; font-weight:600; font-variant-numeric:tabular-nums; margin-bottom:.3rem; } .big-n small { font-size:.9rem; color:var(--dim); font-weight:400; }
+  #toasts { position:fixed; right:1rem; bottom:1rem; z-index:50; display:grid; gap:.5rem; width:min(24rem, calc(100vw - 2rem)); }
+  .toast { position:relative; background:var(--panel); border:1px solid var(--line); border-left:3px solid var(--good); border-radius:8px; padding:.6rem 2.2rem .6rem .8rem; box-shadow:0 6px 20px rgba(0,0,0,.4); display:grid; gap:.15rem; animation:toast-in .2s ease-out; }
+  .toast.warn { border-left-color:var(--accent); } .toast.bad { border-left-color:var(--bad); } .toast span { color:var(--dim); font-size:.88rem; overflow-wrap:anywhere; }
+  .toast .x { position:absolute; top:.3rem; right:.3rem; background:none; border:0; color:var(--dim); font-size:1.1rem; cursor:pointer; min-width:28px; min-height:28px; }
+  @keyframes toast-in { from { transform:translateY(8px); opacity:0; } } @media (prefers-reduced-motion:reduce) { .toast { animation:none; } }
+  .frow.sub .what b { font-weight:400; }
   h3.sub { margin:.9rem 0 .3rem; font-size:.75rem; font-weight:500; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); } #machine-card h2 + h3.sub { margin-top:0; }
   .use { display:grid; grid-template-columns:1fr 1fr; gap:1.2rem; } .use .bar { margin:.3rem 0; }
   .disk { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 1rem; margin:.3rem 0 .6rem; } .disk .bar { grid-column:1 / -1; margin:.25rem 0 0; } .disk .bar i { background:var(--blue); } .disk .bar.low i { background:var(--bad); }
@@ -149,7 +155,7 @@
   </section>
   <section id="settings">
     <div class="sgrid">
-      <nav class="toc" aria-label="Settings sections"><a href="#s-doors">Doors</a><a href="#s-priority">Priority</a><a href="#s-models">Models</a><a href="#s-gpu">GPU and memory</a><a href="#s-history">History</a><a href="#s-updates">Updates</a><a href="#s-problems">Problems</a><a href="#s-advanced">Advanced</a></nav>
+      <nav class="toc" aria-label="Settings sections"><a href="#s-doors">Doors</a><a href="#s-priority">Priority</a><a href="#s-models">Models</a><a href="#s-gpu">GPU and memory</a><a href="#s-history">History</a><a href="#s-updates">Updates</a><a href="#s-notify">Notifications</a><a href="#s-problems">Problems</a><a href="#s-advanced">Advanced</a></nav>
       <div>
         <div class="card" id="s-doors"><h2>Doors</h2><p class="lead">Each door is a port other programs connect to. Give clients the address on its line. Open a door for its port, purpose and limits.</p>
           <div class="scroll"><table class="doors"><thead><tr><th></th><th>Door</th><th>Status</th><th>Address for clients</th><th>Activity</th></tr></thead><tbody id="doors-body"></tbody></table></div>
@@ -191,6 +197,7 @@
         <div class="card" id="s-updates"><h2>Updates</h2><p class="lead">Ratatosk looks on GitHub once a day for a newer Ratatosk and a newer llama.cpp engine. Nothing about your setup is sent.</p><div id="upd-fields"></div>
           <h3>Ratatosk</h3><div id="upd-box"></div>
           <h3>Engine (llama.cpp)</h3><div id="eng-box"></div></div>
+        <div class="card" id="s-notify"><h2>Notifications</h2><p class="lead">What Ratatosk tells you about while one of its pages is open. Kept in this browser and applied at once.</p><div id="notify-fields"></div></div>
         <div class="card" id="s-problems"><h2>Problems <button type="button" class="small" id="prob-clear">Clear</button></h2><p class="lead">What went wrong in the background since Ratatosk started, newest first. Failed requests are on the Home tab.</p><div id="prob-list"></div></div>
         <div class="card" id="s-advanced"><h2>Advanced</h2>
           <details><summary>Addresses and folders (leave alone unless you moved something)</summary><div id="adv-fields"></div></details>
@@ -201,7 +208,9 @@
     <div class="savebar" id="savebar" hidden><span class="n" id="save-count">0</span><span id="save-note"></span><button type="button" class="small" id="discard-btn">Discard</button><button type="button" class="act" id="save-btn">Save</button><span id="save-msg"></span></div>
   </section>
 </main>
+<div id="toasts" aria-live="polite"></div>
 <script src="/static/settings.js"></script>
+<script src="/static/notify.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 
@@ -472,6 +481,7 @@ async function refresh() {
     $("build").append(d.problems ? el("a", { href: "#", className: "err", textContent: " · " + d.problems + (d.problems === 1 ? " problem" : " problems"), onclick: e => { e.preventDefault(); show("settings"); $("s-problems").scrollIntoView(); } }) : "");
     doorNames = Object.fromEntries(Object.entries(d.doors || {}).map(([port, v]) => [port, v.name]));
     drawNow(d); drawGpu(d); drawMachine(d); drawEngine(d); drawQueue(d);
+    try { noticeChanges(d); } catch (e) { console.error(e); }  // a notification bug must not blank the page
     setRecent(d.recent); tickTimes();
     if (d.doors && typeof drawActivity === "function") drawActivity(d.doors);
   } catch (e) { $("queue").textContent = "Cannot reach Ratatosk"; }

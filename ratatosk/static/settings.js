@@ -730,7 +730,7 @@ async function loadProblems() {
 async function loadSettings() {
   S = await (await fetch("/api/settings")).json(); S0 = JSON.stringify(S);
   upd = await (await fetch("/api/update")).json();
-  pollEngine(); loadProblems();
+  pollEngine(); loadProblems(); drawNotifySettings();
   await loadModels(); drawAll(); pollDownloads();
   if (window.tocSync) tocSync();  // the sections just got their real heights
 }

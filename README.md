@@ -40,6 +40,8 @@ It makes a virtualenv, installs Ratatosk, downloads the newest llama.cpp build i
 
 On a desktop, Ratatosk puts an icon next to the clock: hover it to see what it is doing, right-click to open the web page or exit. It needs the `tray` extra, which the installers add; an older install gets it with `venv/bin/pip install pystray pillow` (Windows: `venv\Scripts\pip`) and a restart. Without a desktop (a systemd service) there is no icon.
 
+Settings › Notifications chooses what the page tells you about: finished requests, requests waiting in line, model loads, benchmarks, updates, errors, background problems, and RAM or disks running full. They show as toasts on the page, and as desktop notifications when the tab is in the background and the browser allows it. Browsers allow desktop notifications only on https or localhost, so open `http://localhost:5960` on the Ratatosk machine to get them; a page opened by its network address gets the toasts only. The choices are kept per browser.
+
 Windows allows the doors through its firewall the first time it asks. By hand instead:
 
 ```bash

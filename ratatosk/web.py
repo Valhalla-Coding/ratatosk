@@ -230,6 +230,7 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
             "recent": ctx.db.recent(20),
             "doors": self_doors(),
             "update": ctx.updates.result if ctx.updates else None,
+            "engine_update": ctx.engine_updates.result if ctx.engine_updates else None,
         })
 
     async def now():
