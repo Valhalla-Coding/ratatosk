@@ -1,14 +1,14 @@
 // Notifications: what changed between two /api/status readings, shown as a toast on the page or, when the page is
 // in the background and the browser allows it, as a desktop notification. Choices are kept in this browser only.
 const NOTE_KINDS = [
-  ["done", "Finished requests", "A reply or picture from any door, with how long it took.", true],
-  ["queue", "New in line", "A request that has to wait for the GPU, and behind what.", false],
-  ["model", "Model loaded or unloaded", "", false],
-  ["bench", "Benchmarks finished", "With the best speed found.", true],
-  ["update", "Updates", "A new Ratatosk or llama.cpp, and when one is installed.", true],
-  ["error", "Errors and dropped requests", "", true],
-  ["problem", "Background problems", "Failed update checks and the like (also under Problems).", true],
-  ["full", "Running low", "RAM over 90 % in use, or a disk with less than 10 GB free.", true],
+  ["done", "Finished requests", "any door", true],
+  ["queue", "New in line", "and what it waits for", false],
+  ["model", "Model loads", "loaded or unloaded", false],
+  ["bench", "Benchmarks", "finished, failed or paused", true],
+  ["update", "Updates", "Ratatosk and llama.cpp", true],
+  ["error", "Errors", "failed and dropped requests", true],
+  ["problem", "Background problems", "as under Problems", true],
+  ["full", "Running low", "RAM over 90 %, disk under 10 GB", true],
 ];
 const NOTE_KEY = "ratatosk.notify";
 const notePrefs = () => ({ on: true, min_seconds: 20, ...Object.fromEntries(NOTE_KINDS.map(([k, , , on]) => [k, on])),
@@ -126,13 +126,17 @@ function drawNotifySettings() {
   desk.append(el("div", { className: "what" }, el("b", { textContent: "Desktop notifications" }), el("span", { className: "dim", textContent: deskText })),
     canDesktop() && Notification.permission === "default"
       ? el("button", { type: "button", className: "small", textContent: "Allow", onclick: async () => { await Notification.requestPermission(); drawNotifySettings(); } }) : "");
-  const min = el("input", { type: "number", min: 0, value: p.min_seconds, ariaLabel: "Shortest request to tell about" });
+  const min = el("input", { type: "number", min: 0, value: p.min_seconds, ariaLabel: "Only requests that took at least this many seconds",
+    title: "Apps like opencode send many short requests; 0 tells about every one." });
   min.onchange = () => setNotePref("min_seconds", Math.max(0, +min.value || 0));
-  const kinds = NOTE_KINDS.map(([k, label, hint]) => check(k, label, hint));
-  kinds.splice(1, 0, el("div", { className: "frow sub" }, el("div", { className: "what" }, el("b", { textContent: "…only if it took at least" }),
-    el("span", { className: "dim", textContent: "Apps like opencode send many short requests; 0 tells about every one." })), el("span", {}, min, " seconds")));
+  const kinds = el("div", { className: "notelist", role: "group", ariaLabel: "What to tell about" }, ...NOTE_KINDS.map(([k, label, hint]) => {
+    const input = el("input", { type: "checkbox", checked: !!p[k] });
+    input.onchange = () => setNotePref(k, input.checked);
+    return el("label", { className: "noteitem" }, input, el("span", {}, label, el("small", { className: "dim", textContent: " · " + hint }),
+      k === "done" ? el("small", { className: "dim nowrap" }, ", if ≥ ", min, " s") : null));
+  }));
   box.replaceChildren(check("on", "Show notifications", "Shown while a Ratatosk page is open somewhere in this browser."), desk,
-    ...(p.on ? kinds : []),
+    ...(p.on ? [kinds] : []),
     el("p", {}, el("button", { type: "button", className: "small", textContent: "Send a test", onclick: () => setTimeout(() => notify("test", "Test from Ratatosk", "This is how a notification looks."), 3000) }),
-      " ", el("span", { className: "dim", textContent: "It comes after 3 s: switch to another tab to see a desktop one." })));
+      " ", el("small", { className: "dim", textContent: "It comes after 3 s: switch to another tab to see a desktop one." })));
 }

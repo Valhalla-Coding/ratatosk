@@ -96,7 +96,9 @@
   .toast.warn { border-left-color:var(--accent); } .toast.bad { border-left-color:var(--bad); } .toast span { color:var(--dim); font-size:.88rem; overflow-wrap:anywhere; }
   .toast .x { position:absolute; top:.3rem; right:.3rem; background:none; border:0; color:var(--dim); font-size:1.1rem; cursor:pointer; min-width:28px; min-height:28px; }
   @keyframes toast-in { from { transform:translateY(8px); opacity:0; } } @media (prefers-reduced-motion:reduce) { .toast { animation:none; } }
-  .frow.sub .what b { font-weight:400; }
+  .notelist { display:grid; grid-template-columns:repeat(auto-fill, minmax(17rem, 1fr)); gap:0 1rem; margin:.4rem 0; }
+  .noteitem { display:flex; align-items:center; gap:.55rem; padding:.3rem .4rem; border-radius:5px; cursor:pointer; } .noteitem:hover { background:var(--line); }
+  .noteitem input { width:auto; } .noteitem input[type=checkbox] { flex:none; margin:0; } .noteitem small { font-size:.8rem; } .noteitem input[type=number] { width:3.6rem; padding:.05rem .3rem; font-size:.8rem; }
   h3.sub { margin:.9rem 0 .3rem; font-size:.75rem; font-weight:500; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); } #machine-card h2 + h3.sub { margin-top:0; }
   .use { display:grid; grid-template-columns:1fr 1fr; gap:1.2rem; } .use .bar { margin:.3rem 0; }
   .disk { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 1rem; margin:.3rem 0 .6rem; } .disk .bar { grid-column:1 / -1; margin:.25rem 0 0; } .disk .bar i { background:var(--blue); } .disk .bar.low i { background:var(--bad); }
