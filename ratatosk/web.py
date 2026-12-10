@@ -14,7 +14,7 @@ from ratatosk.build import build_id
 from ratatosk.updates import UpdateError
 from ratatosk.engine import NO_WINDOW
 from ratatosk.imagebackend import ImageBackend, parse_call
-from ratatosk import modelstore, problems, skills, skillstore, tuner
+from ratatosk import machine, modelstore, problems, skills, skillstore, tuner
 from ratatosk.gateway_llm import AppContext
 from ratatosk.settings import IMAGE_BACKENDS, Settings, save_settings, settings_from_dict
 
@@ -54,9 +54,12 @@ def _validate_priority(lines) -> None:
 
 
 def parse_gpu(text: str) -> dict | None:
-    """First line of `nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits`."""
-    match = re.match(r"\s*(\d+)\s*,\s*(\d+)\s*$", (text.strip().splitlines() or [""])[0])
-    return {"used_mb": int(match[1]), "total_mb": int(match[2])} if match else None
+    """First line of `nvidia-smi --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits`.
+    Some cards answer "[N/A]" for the use; memory is what matters, so only that must be there."""
+    cells = [c.strip() for c in (text.strip().splitlines() or [""])[0].split(",")]
+    if len(cells) < 2 or not (cells[0].isdigit() and cells[1].isdigit()):
+        return None
+    return {"used_mb": int(cells[0]), "total_mb": int(cells[1]), "util": int(cells[2]) if len(cells) > 2 and cells[2].isdigit() else None}
 
 
 def label_process(name: str) -> str:
@@ -99,7 +102,7 @@ async def _nvidia_smi(*args: str) -> str | None:
 
 async def read_gpu() -> dict | None:
     """Memory used and total, plus which programs hold it (so a full GPU is never unexplained)."""
-    memory = await _nvidia_smi("--query-gpu=memory.used,memory.total")
+    memory = await _nvidia_smi("--query-gpu=memory.used,memory.total,utilization.gpu")
     gpu = parse_gpu(memory) if memory else None
     if gpu:
         gpu["processes"] = parse_gpu_processes(await _nvidia_smi("--query-compute-apps=pid,process_name,used_memory") or "")
@@ -213,12 +216,15 @@ def make_ui_app(ctx: AppContext, settings_path: Path,
             except Exception:  # the program is down or restarting
                 pending = None
             images[str(port)] = {"name": backend.route.title(), "pending": pending}
+        gpu = await gpu_reader()
+        folders = [f["path"] for f in ctx.settings.model_folders] + [ctx.settings.data_dir]
         return web.json_response({
             "build": build_id(),
             "queue": ctx.scheduler.queue.snapshot(),
             "engine": engine_info(loaded) if loaded else None,
             "images": images,
-            "gpu": await gpu_reader(),
+            "gpu": gpu,
+            "machine": machine.read(getattr(ctx.engine, "pid", None), (gpu or {}).get("processes", []), folders),
             "now": await now(),
             "problems": len(problems.recent()),
             "recent": ctx.db.recent(20),

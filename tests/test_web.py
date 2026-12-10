@@ -59,7 +59,7 @@ async def rig(tmp_path, aiohttp_client):
 
 async def test_status_shape(rig):
     data = await (await rig.client.get("/api/status")).json()
-    assert set(data) == {"build", "queue", "engine", "images", "gpu", "now", "problems", "recent", "doors", "update"}
+    assert set(data) == {"build", "queue", "engine", "images", "gpu", "machine", "now", "problems", "recent", "doors", "update"}
     assert isinstance(data["build"], str) and data["build"]
     assert data["doors"]["11434"].items() >= {"today": 0, "last_seen": None, "busy": False}.items()
     assert data["doors"]["11434"]["name"] in {"General text", "Roleplay", "ComfyUI images"}
@@ -67,6 +67,9 @@ async def test_status_shape(rig):
     assert data["queue"] == {"running": None, "pending": [], "jobs": []}
     assert data["engine"] is None and True
     assert data["gpu"] == {"used_mb": 100, "total_mb": 8192}
+    ram = data["machine"]["ram"]
+    assert ram["total"] >= ram["used"] > 0 and ram["processes"][0]["name"] == "Ratatosk"  # this test process stands in
+    assert 0 <= data["machine"]["cpu"] <= 100 and data["machine"]["disks"][0]["free"] > 0  # the data folder's disk
     rig.engine.loaded = (Path("/m/a.gguf"), 16384)
     engine = (await (await rig.client.get("/api/status")).json())["engine"]
     assert engine["model"] == "a.gguf" and engine["ctx"] == 16384 and engine["capabilities"] == {}
@@ -121,7 +124,8 @@ async def test_index_has_both_tabs(rig):
 
 
 def test_parse_gpu():
-    assert parse_gpu("7753, 8192\n") == {"used_mb": 7753, "total_mb": 8192}
+    assert parse_gpu("7753, 8192, 87\n") == {"used_mb": 7753, "total_mb": 8192, "util": 87}
+    assert parse_gpu("7753, 8192, [N/A]\n") == {"used_mb": 7753, "total_mb": 8192, "util": None}  # memory still counts
     assert parse_gpu("garbage") is None
 
 

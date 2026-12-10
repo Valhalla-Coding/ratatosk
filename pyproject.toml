@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "GPU traffic control for Idun: one queue for text and images."
 requires-python = ">=3.11"
 license = "MIT"
-dependencies = ["aiohttp>=3.10"]
+dependencies = ["aiohttp>=3.10", "psutil>=5.9"]
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-aiohttp"]

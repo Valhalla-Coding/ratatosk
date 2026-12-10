@@ -91,6 +91,9 @@
   #msg { margin-left:.8rem; } .ok { color:var(--good); } .err { color:var(--bad); } .dim { color:var(--dim); }
   .card h2 { display:flex; justify-content:space-between; align-items:center; gap:.5rem; } .card h2 > span { text-transform:none; letter-spacing:0; font-weight:400; }
   .big-n { font-size:1.6rem; font-weight:600; font-variant-numeric:tabular-nums; margin-bottom:.3rem; } .big-n small { font-size:.9rem; color:var(--dim); font-weight:400; }
+  h3.sub { margin:.9rem 0 .3rem; font-size:.75rem; font-weight:500; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); } #machine-card h2 + h3.sub { margin-top:0; }
+  .use { display:grid; grid-template-columns:1fr 1fr; gap:1.2rem; } .use .bar { margin:.3rem 0; }
+  .disk { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 1rem; margin:.3rem 0 .6rem; } .disk .bar { grid-column:1 / -1; margin:.25rem 0 0; } .disk .bar i { background:var(--blue); } .disk .bar.low i { background:var(--bad); }
   .seg { display:flex; height:16px; border-radius:8px; overflow:hidden; background:var(--line); gap:2px; } .seg i { display:block; height:100%; min-width:3px; transition:width .4s; }
   .legend { display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; margin-top:.6rem; font-size:.85rem; } .legend span { display:inline-flex; align-items:center; gap:.4rem; } .legend i { width:.65rem; height:.65rem; border-radius:3px; display:inline-block; }
   .two { display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:1rem; } .two .card { margin:0; } @media (max-width:760px) { .two { grid-template-columns:1fr; } }
@@ -120,11 +123,22 @@
 <main>
   <section id="now" class="on">
     <div class="card" id="now-card"><h2>Now <span id="now-state"></span></h2><div id="now-body" aria-live="polite"></div></div>
-    <div class="card"><h2>GPU memory</h2>
+    <div class="card" id="machine-card"><h2>Machine <button type="button" class="chev" id="machine-toggle" aria-expanded="false" aria-controls="machine-more" aria-label="Show RAM, CPU, GPU use and disk space"></button></h2>
+      <h3 class="sub">GPU memory</h3>
       <div class="big-n" id="gpu-big">-</div>
       <div class="seg" id="gpu-seg" role="img" aria-label="GPU memory by program"></div>
       <div class="legend" id="gpu-legend"></div>
-      <div id="engine-note" class="st-error"></div></div>
+      <div id="engine-note" class="st-error"></div>
+      <div id="machine-more" hidden>
+        <p class="dim" id="machine-note" hidden>RAM, CPU and disk readings need the psutil package. Update now in Settings installs it.</p>
+        <div id="machine-readings">
+        <h3 class="sub">RAM</h3>
+        <div class="big-n" id="ram-big">-</div>
+        <div class="seg" id="ram-seg" role="img" aria-label="RAM by program"></div>
+        <div class="legend" id="ram-legend"></div>
+        <div class="use"><div><h3 class="sub">CPU use</h3><div id="cpu-use"></div></div><div><h3 class="sub">GPU use</h3><div id="gpu-use"></div></div></div>
+        <h3 class="sub">Disk space</h3><div id="disks"></div>
+      </div></div></div>
     <div class="two">
       <div class="card"><h2>Engine <span id="engine-state"></span></h2><div id="engine"></div></div>
       <div class="card"><h2>Waiting <span id="comfy" class="dim"></span></h2><div id="queue"></div></div>
@@ -208,6 +222,46 @@ const open = new Set(), details = {};
 const PALETTE = ["var(--accent)", "var(--blue)", "var(--good)", "#b48ead"];
 const secs = n => n < 90 ? Math.round(n) + " s" : Math.floor(n / 60) + " min " + Math.round(n % 60) + " s";
 
+const machineOpen = () => localStorage.getItem("ratatosk.machine") === "open";
+function setMachine(open) {
+  localStorage.setItem("ratatosk.machine", open ? "open" : "closed");
+  $("machine-toggle").setAttribute("aria-expanded", String(open)); $("machine-more").hidden = !open;
+}
+$("machine-toggle").innerHTML = CHEVRON;
+$("machine-toggle").onclick = () => setMachine(!machineOpen());
+setMachine(machineOpen());
+
+// A bar split by program, with a legend: parts are [name, amount], in the same unit as total and used.
+function drawSplit(seg, legend, total, used, parts, show) {
+  seg.replaceChildren(); legend.replaceChildren();
+  const shown = parts.map(([name, n], i) => [name, n, PALETTE[i % PALETTE.length]]);
+  const other = used - parts.reduce((sum, [, n]) => sum + n, 0);
+  if (other > total * 0.02) shown.push(["other", other, "var(--dim)"]);
+  for (const [name, n, color] of shown) {
+    seg.append(el("i", { style: "width:" + (100 * n / total) + "%;background:" + color, title: name }));
+    legend.append(el("span", {}, el("i", { style: "background:" + color }), name + " " + show(n)));
+  }
+  legend.append(el("span", { className: "dim" }, el("i", { style: "background:var(--line)" }), "free " + show(Math.max(0, total - used))));
+}
+
+function drawMachine(d) {
+  const m = d.machine;
+  $("machine-note").hidden = !!m; $("machine-readings").hidden = !m;
+  if (!m) return;
+  const ram = m.ram;
+  $("ram-big").replaceChildren((ram.used / 2 ** 30).toFixed(1) + " ", el("small", { textContent: "of " + gb(ram.total) + " in use" }));
+  drawSplit($("ram-seg"), $("ram-legend"), ram.total, ram.used, ram.processes.filter(p => p.bytes >= 100 * 2 ** 20 || p.name.startsWith("Ratatosk")).map(p => [p.name, p.bytes]), gb);
+  $("cpu-use").replaceChildren(bar(m.cpu / 100), el("span", { className: "dim", textContent: Math.round(m.cpu) + " %" }));
+  const util = d.gpu?.util;
+  $("gpu-use").replaceChildren(...(util === null || util === undefined ? [el("span", { className: "dim", textContent: "no reading" })]
+    : [bar(util / 100), el("span", { className: "dim", textContent: util + " %" })]));
+  $("disks").replaceChildren(...m.disks.map(k => {
+    const meter = bar(1 - k.free / k.total); if (k.free < 20 * 2 ** 30) meter.classList.add("low");
+    return el("div", { className: "disk" }, el("span", { title: k.folders.join("\n"), textContent: k.folders[0] + (k.folders.length > 1 ? " +" + (k.folders.length - 1) + " more" : "") }),
+      el("span", { className: "dim nowrap", textContent: gb(k.free) + " free of " + gb(k.total) }), meter);
+  }));
+}
+
 function drawGpu(d) {
   const seg = $("gpu-seg"), legend = $("gpu-legend"), note = $("engine-note");
   seg.replaceChildren(); legend.replaceChildren(); note.textContent = "";
@@ -220,14 +274,7 @@ function drawGpu(d) {
   const total = d.gpu.total_mb, used = d.gpu.used_mb;
   $("gpu-big").replaceChildren((used / 1024).toFixed(1) + " ", el("small", { textContent: "of " + (total / 1024).toFixed(1) + " GB in use" }));
   const big = (d.gpu.processes || []).filter(p => p.mb >= 100);
-  const parts = big.map((p, n) => [p.name, p.mb, PALETTE[n % PALETTE.length]]);
-  const other = used - big.reduce((sum, p) => sum + p.mb, 0);
-  if (other >= 200) parts.push(["other", other, "var(--dim)"]);
-  for (const [name, mb, color] of parts) {
-    seg.append(el("i", { style: "width:" + (100 * mb / total) + "%;background:" + color, title: name }));
-    legend.append(el("span", {}, el("i", { style: "background:" + color }), name + " " + (mb / 1024).toFixed(1) + " GB"));
-  }
-  legend.append(el("span", { className: "dim" }, el("i", { style: "background:var(--line)" }), "free " + (Math.max(0, total - used) / 1024).toFixed(1) + " GB"));
+  drawSplit(seg, legend, total, used, big.map(p => [p.name, p.mb]), mb => (mb / 1024).toFixed(1) + " GB");
   const foreign = big.filter(p => p.name === "LM Studio engine").reduce((sum, p) => sum + p.mb, 0);
   if (!d.engine && foreign >= 1000) note.textContent = "LM Studio's engine is holding " + foreign.toLocaleString("sv-SE") + " MB, so a model started here would not fit.";
 }
@@ -424,7 +471,7 @@ async function refresh() {
     $("build").append(d.update?.state === "available" ? el("a", { href: "#", textContent: " · update available", onclick: e => { e.preventDefault(); show("settings"); $("s-updates").scrollIntoView(); } }) : "");
     $("build").append(d.problems ? el("a", { href: "#", className: "err", textContent: " · " + d.problems + (d.problems === 1 ? " problem" : " problems"), onclick: e => { e.preventDefault(); show("settings"); $("s-problems").scrollIntoView(); } }) : "");
     doorNames = Object.fromEntries(Object.entries(d.doors || {}).map(([port, v]) => [port, v.name]));
-    drawNow(d); drawGpu(d); drawEngine(d); drawQueue(d);
+    drawNow(d); drawGpu(d); drawMachine(d); drawEngine(d); drawQueue(d);
     setRecent(d.recent); tickTimes();
     if (d.doors && typeof drawActivity === "function") drawActivity(d.doors);
   } catch (e) { $("queue").textContent = "Cannot reach Ratatosk"; }
