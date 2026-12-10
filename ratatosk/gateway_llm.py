@@ -116,21 +116,44 @@ def _clip(text: str, keep: int = 120_000) -> str:
     return text if len(text) <= keep else text[:20_000] + f"\n[... {len(text) - keep} characters left out ...]\n" + text[-100_000:]
 
 
+def _docs(raw: bytes, content_type: str) -> list:
+    """The JSON documents of a streamed or a plain reply; lines that do not parse are left out."""
+    if "event-stream" not in content_type:
+        try:
+            return [json.loads(raw)]
+        except ValueError:
+            return []
+    docs = []
+    for line in raw.decode("utf-8", "replace").splitlines():
+        if line.startswith("data:") and "[DONE]" not in line:
+            try:
+                docs.append(json.loads(line[5:]))
+            except ValueError:
+                pass
+    return docs
+
+
+def hit_limit(raw: bytes, content_type: str) -> bool:
+    """Did the reply stop because it ran out of room (its length limit or the context), not because it was done?"""
+    for doc in _docs(raw, content_type):
+        if not isinstance(doc, dict):
+            continue
+        if any(isinstance(c, dict) and c.get("finish_reason") == "length" for c in doc.get("choices") or []):  # OpenAI
+            return True
+        delta = doc.get("delta") if isinstance(doc.get("delta"), dict) else {}
+        if "max_tokens" in (doc.get("stop_reason"), delta.get("stop_reason")):  # Anthropic
+            return True
+        response = doc.get("response") if isinstance(doc.get("response"), dict) else doc
+        if response.get("status") == "incomplete":  # Responses
+            return True
+        if doc.get("truncated") is True or doc.get("stop_type") == "limit":  # llama.cpp native
+            return True
+    return False
+
+
 def parse_reply(raw: bytes, content_type: str) -> tuple[str, int | None, float | None]:
     """The reply text, its length in tokens and its speed, from a streamed or a plain completion response."""
-    if "event-stream" in content_type:
-        docs = []
-        for line in raw.decode("utf-8", "replace").splitlines():
-            if line.startswith("data:") and "[DONE]" not in line:
-                try:
-                    docs.append(json.loads(line[5:]))
-                except ValueError:
-                    pass
-    else:
-        try:
-            docs = [json.loads(raw)]
-        except ValueError:
-            docs = []
+    docs = _docs(raw, content_type)
     pieces, usage, timings = [], None, None
     for doc in docs:
         if not isinstance(doc, dict):
@@ -187,6 +210,11 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
 
     def rank_of(request: web.Request):
         return rank_request(ctx.settings, live(), request.remote, request.headers.get("User-Agent", ""))
+
+    # A reply that ran out of room raises the roof for that client and model, so sending it again works:
+    # roofs holds a longer reply limit, floors a bigger context. Kept until Ratatosk restarts.
+    roofs: dict[tuple[str, str], int] = {}
+    floors: dict[tuple[str, str], int] = {}
 
     async def start_session(app):
         # No total timeout: a slow model needs minutes for one reply, and the default of 300 s would cut it off.
@@ -246,7 +274,9 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
             return _error(400, f"model {model.id!r} cannot read pictures: it has no vision file "
                                "(put one beside it, or set it under mmproj_files in Settings)")
         asked = _asked_tokens(body)
-        capped = _capped_tokens(body, ctx.settings.max_tokens_for(live()))
+        who = rank_of(request).who or request.remote or "?"
+        key = (who, model.id)
+        capped = _capped_tokens(body, max(ctx.settings.max_tokens_for(live()), roofs.get(key, 0)))
         for field in LENGTH_FIELDS:  # the cap goes into whatever this API calls the reply length, and into any other the client set
             if field in body or field == CAP_FIELD.get(request.path):
                 body[field] = capped
@@ -259,12 +289,13 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
         if prompt_tokens is None:
             prompt_tokens = len(text) // 3
         prompt_tokens += pictures * ctx.settings.image_max_tokens  # the engine cannot count these ahead; assume the most
-        needed = needed_ctx(prompt_tokens, min(capped, ctx.settings.reply_reserve))  # a longer reply simply ends at the context limit
+        reserve = capped if key in roofs else min(capped, ctx.settings.reply_reserve)  # a raised roof needs the room too
+        needed = max(needed_ctx(prompt_tokens, reserve), floors.get(key, 0))  # otherwise a longer reply simply ends at the context limit
         if needed > ctx.scheduler.limit_bucket():
             return _error(413, f"the request needs about {needed} tokens of context; the limit is {ctx.scheduler.limit_bucket()}")
 
         started, status, reply_started = time.monotonic(), "ok", False
-        waited, error, content_type, raw = None, None, "", bytearray()  # kept for the request log
+        waited, error, content_type, raw, tail = None, None, "", bytearray(), bytearray()  # kept for the request log
         added = None
         if injected and injected["names"]:  # what the skills cost this request, for the log
             added = await ctx.engine.count_tokens(injected["text"])
@@ -283,6 +314,9 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
                 async for chunk in upstream.content.iter_any():
                     if len(raw) < 400_000:
                         raw.extend(chunk)
+                    else:  # the end says why the reply stopped and how long it was: always keep it
+                        tail.extend(chunk)
+                        del tail[:-65_536]
                     await resp.write(chunk)
                 await resp.write_eof()
                 return resp
@@ -306,7 +340,11 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
             status, error = "cancelled", "the client disconnected"
             raise
         finally:
-            reply, out_tokens, speed = parse_reply(bytes(raw), content_type)
+            whole = bytes(raw) + (b"\n" + bytes(tail) if tail else b"")  # a line cut at the seam is skipped
+            reply, out_tokens, speed = parse_reply(whole, content_type)
+            ran_out = out_tokens is not None and out_tokens < capped  # the context ended first
+            if status == "ok" and (ran_out or asked is None or asked > capped) and hit_limit(whole, content_type):  # not a limit the client chose
+                status, error = "limit", raise_roof(key, capped, out_tokens, prompt_tokens)
             ctx.db.log_request(str(route.port), route.profile, model.id,
                                ctx.engine.loaded[1] if ctx.engine.loaded else 0,
                                prompt_tokens, out_tokens or 0, time.monotonic() - started, status,
@@ -315,6 +353,23 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
                                max_tokens=capped, queue_seconds=waited, tokens_per_second=speed, error=error,
                                prompt_text=_clip(text), reply_text=reply or None,
                                skills=", ".join(injected["names"]) if injected and injected["names"] else None, skills_tokens=added)
+
+    def raise_roof(key: tuple[str, str], capped: int, written: int | None, prompt_tokens: int) -> str:
+        """After a reply ran out of room: make the next one from the same client and model fit, and say what was done."""
+        largest = ctx.scheduler.limit_bucket()
+        loaded = ctx.engine.loaded[1] if ctx.engine.loaded else 0
+        if written is None or written >= capped:  # Ratatosk's own reply limit ran out, often on a long think
+            room = int(largest / 1.25) - prompt_tokens  # what still fits beside the prompt in the largest context
+            more = min(capped * 2, room)
+            if more <= capped:
+                return f"reached the reply limit of {capped:,} tokens, and the largest context has no room for a longer reply"
+            roofs[key] = more
+            return f"reached the reply limit of {capped:,} tokens; the next request gets {more:,}"
+        bigger = next((b for b in BUCKETS if loaded < b <= largest), None)
+        if bigger is None:
+            return f"ran out of context at {loaded:,} tokens, the largest allowed"
+        floors[key] = bigger
+        return f"ran out of context at {loaded:,} tokens; the next request gets {bigger:,}"
 
     def default_model():
         return resolve("", ctx.models_provider(), ctx.settings.aliases, ctx.settings.default_model)

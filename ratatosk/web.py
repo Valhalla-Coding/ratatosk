@@ -202,7 +202,7 @@ def validate_ports(effective: dict) -> None:
         raise ValueError(f"ports below 1024 need root and cannot be used: {low}")
 
 
-HISTORY_FILTERS = {"all": None, "error": ("error", "unsupported"), "dropped": ("dropped",)}  # as the Home tab's filter buttons
+HISTORY_FILTERS = {"all": None, "error": ("error", "unsupported", "limit"), "dropped": ("dropped",)}  # as the Home tab's filter buttons
 
 
 def make_ui_app(ctx: AppContext, settings_path: Path,

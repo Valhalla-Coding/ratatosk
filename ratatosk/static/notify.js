@@ -6,6 +6,7 @@ const NOTE_KINDS = [
   ["model", "Model loads", "loaded or unloaded", false],
   ["bench", "Benchmarks", "finished, failed or paused", true],
   ["update", "Updates", "Ratatosk and llama.cpp", true],
+  ["limit", "Hit a wall", "a reply ran out of room", true],
   ["error", "Errors", "failed and dropped requests", true],
   ["problem", "Background problems", "as under Problems", true],
   ["full", "Running low", "RAM over 90 %, disk under 10 GB", true],
@@ -57,6 +58,11 @@ function noticeChanges(d) {
       if (r.seconds < p.min_seconds) continue;
       notify("done", door + " finished", r.profile === "image" ? "Picture ready after " + secs(r.seconds) + "."
         : `${r.model} wrote ${(r.gen_tokens || 0).toLocaleString("sv-SE")} tokens in ${secs(r.seconds)}` + (r.tokens_per_second ? ` (${fmt(r.tokens_per_second)} tokens/s).` : "."));
+    } else if (r.status === "limit") {
+      const who = [r.client, (r.user_agent || "").split("/")[0]].filter(Boolean).join(" · ") || door;
+      const raised = /next request gets/.test(r.error || "");
+      notify("limit", `Hit a wall with ${who}` + (raised ? ": raised the roof" : ": the roof can't go higher"),
+        `${r.model} ${r.error}.` + (raised ? " Send it again." : " Shorten the conversation, or turn thinking down."), raised ? "warn" : "bad");
     } else if (r.status === "dropped" || r.status === "error") {
       notify("error", `${door}: ${r.status === "dropped" ? "request dropped" : "request failed"}`, r.error || "", "bad");
     }

@@ -573,3 +573,42 @@ def test_prompt_text_counts_what_agents_send():
     for body in (openai, anthropic, responses):
         text = _prompt_text(body)
         assert all(w in text for w in ("THINKING", "ARGS", "RESULT")), text
+
+
+async def test_a_reply_that_hits_the_reply_limit_raises_the_roof(rig, aiohttp_client):
+    """Qwen4 thought for the whole 8192 tokens Ratatosk allowed and never answered; the client asked for no limit."""
+    client = await client_for(aiohttp_client, rig)
+    ask = {"model": "alpha", "messages": [{"role": "user", "content": "think hard"}], "stream": True, "wall": "limit"}
+    await (await client.post("/v1/chat/completions", json=ask)).read()
+    row = rig.db.recent(1)[0]
+    assert row["status"] == "limit" and row["gen_tokens"] == 1024  # the end of a 1 MB stream is still read
+    assert "the next request gets 2,048" in row["error"]
+    await (await client.post("/v1/chat/completions", json={**ask, "wall": None})).read()
+    sent = [e for e in rig.log() if e["event"] == "request"][-1]["body"]
+    assert sent["max_tokens"] == 2048 and rig.db.recent(1)[0]["status"] == "ok"
+
+
+async def test_a_limit_the_client_chose_is_not_a_wall(rig, aiohttp_client):
+    client = await client_for(aiohttp_client, rig)
+    ask = {"model": "alpha", "messages": [{"role": "user", "content": "a title"}], "stream": True, "wall": "limit", "max_tokens": 64}
+    await (await client.post("/v1/chat/completions", json=ask)).read()
+    assert rig.db.recent(1)[0]["status"] == "ok"
+
+
+async def test_a_reply_that_runs_out_of_context_gets_a_bigger_one_next_time(rig, aiohttp_client):
+    client = await client_for(aiohttp_client, rig)
+    ask = {"model": "alpha", "messages": [{"role": "user", "content": "go"}], "stream": True, "wall": "context"}
+    await (await client.post("/v1/chat/completions", json=ask)).read()
+    row = rig.db.recent(1)[0]
+    assert row["status"] == "limit" and "ran out of context at 8,192 tokens; the next request gets 16,384" in row["error"]
+    await (await client.post("/v1/chat/completions", json={**ask, "wall": None})).read()
+    assert rig.db.recent(1)[0]["ctx"] == 16384
+
+
+def test_hit_limit_reads_every_api():
+    from ratatosk.gateway_llm import hit_limit
+    sse = lambda *docs: "".join(f"data: {json.dumps(d)}\n\n" for d in docs).encode()
+    assert hit_limit(sse({"type": "message_delta", "delta": {"stop_reason": "max_tokens"}}), "text/event-stream")  # Anthropic
+    assert hit_limit(sse({"type": "response.incomplete", "response": {"status": "incomplete"}}), "text/event-stream")  # Responses
+    assert hit_limit(json.dumps({"content": "x", "stop_type": "limit"}).encode(), "application/json")  # llama.cpp native
+    assert not hit_limit(sse({"choices": [{"finish_reason": "stop"}]}), "text/event-stream")

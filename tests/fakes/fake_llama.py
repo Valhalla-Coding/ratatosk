@@ -47,6 +47,13 @@ async def completions(request):
     delay = float(body["slow"]) if body.get("slow") else CHUNK_DELAY  # a request can ask for slow chunks
     resp = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
     await resp.prepare(request)
+    if body.get("wall"):  # a long think (over 400 KB of stream) that stops for room: the reply limit, or the context first
+        for _ in range(2000):
+            await resp.write(f'data: {json.dumps({"choices": [{"delta": {"reasoning_content": "hmm " * 60}}]})}\n\n'.encode())
+        written = body["max_tokens"] if body["wall"] == "limit" else body["max_tokens"] // 2
+        end = {"choices": [{"delta": {}, "finish_reason": "length"}], "usage": {"completion_tokens": written}}
+        await resp.write(f'data: {json.dumps(end)}\n\ndata: [DONE]\n\n'.encode())
+        return resp
     for i in range(3):
         await resp.write(f'data: {json.dumps({"choices": [{"text": f"t{i}"}]})}\n\n'.encode())
         if body.get("drop"):  # the engine dies mid-reply
