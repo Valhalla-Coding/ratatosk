@@ -60,3 +60,12 @@ def test_scan_reads_capabilities_and_survives_files_that_are_not_gguf(tmp_path):
     by_id = {m.id: m for m in scan([tmp_path])}
     assert by_id["smart"].capabilities == {"vision": True, "tools": True, "reasoning": True}
     assert by_id["broken"].capabilities == {"vision": False, "tools": False, "reasoning": False}
+
+
+def test_scan_skips_draft_models(tmp_path):
+    from tests.test_gguf import STRING, gguf
+    drafter = tmp_path / "unsloth/Qwen4/MTP/dflash-Qwen4-Q4_K_M.gguf"
+    drafter.parent.mkdir(parents=True)
+    drafter.write_bytes(gguf([("general.architecture", STRING("dflash"))]))  # only speeds up Qwen4; cannot run alone
+    (tmp_path / "unsloth/Qwen4/Qwen4-Q4.gguf").write_bytes(gguf([("general.architecture", STRING("qwen4"))]))
+    assert [m.id for m in scan([tmp_path])] == ["qwen4-q4"]

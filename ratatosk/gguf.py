@@ -52,7 +52,17 @@ def _skip(f, kind: int, end: int, depth: int = 0) -> None:
 
 
 def read_chat_template(path: Path) -> str | None:
-    """The chat template stored in a GGUF file's header, or None when there is none or the file is unreadable.
+    """The chat template stored in a GGUF file's header, or None when there is none or the file is unreadable."""
+    return read_string(path, b"tokenizer.chat_template")
+
+
+def read_architecture(path: Path) -> str | None:
+    """general.architecture, e.g. "qwen35" or "dflash" (a draft model that only helps a bigger one)."""
+    return read_string(path, b"general.architecture")
+
+
+def read_string(path: Path, wanted: bytes) -> str | None:
+    """One text value from a GGUF file's header, or None when it is missing or the file is unreadable.
 
     Only the key/value block at the start is read; the tensors are never touched."""
     try:
@@ -68,7 +78,7 @@ def read_chat_template(path: Path) -> str | None:
             for _ in range(pairs):
                 key = _string(f)
                 (kind,) = struct.unpack("<I", _take(f, 4))
-                if key == b"tokenizer.chat_template" and kind == _STRING:
+                if key == wanted and kind == _STRING:
                     return _string(f).decode("utf-8", "replace")
                 _skip(f, kind, end)
     except (_Bad, OSError, struct.error, OverflowError, MemoryError, RecursionError):

@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from ratatosk.gguf import capabilities_from_template, read_chat_template
+from ratatosk.gguf import capabilities_from_template, read_architecture, read_chat_template
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,14 @@ def _template_caps(path: str, mtime_ns: int, size: int, has_vision: bool) -> tup
     return tuple(capabilities_from_template(read_chat_template(Path(path)), has_vision).items())
 
 
+DRAFTERS = {"dflash", "dflash2"}  # draft models for speculative decoding; llama-server refuses to run one by itself
+
+
+@lru_cache(maxsize=256)
+def _arch(path: str, mtime_ns: int) -> str | None:
+    return read_architecture(Path(path))
+
+
 def scan(folders: list[Path], mmproj_files: dict | None = None) -> list[Model]:
     """Every .gguf under the folders (vision files are not models). A missing folder gives nothing.
 
@@ -43,8 +51,8 @@ def scan(folders: list[Path], mmproj_files: dict | None = None) -> list[Model]:
         if not folder.is_dir():
             continue
         for p in sorted(folder.rglob("*.gguf")):
-            if "mmproj" in p.name.lower():
-                continue
+            if "mmproj" in p.name.lower() or _arch(str(p), p.stat().st_mtime_ns) in DRAFTERS:
+                continue  # a vision file or a draft model: each only helps another model and cannot run alone
             part = SHARD.match(p.name)
             if part and part[2] != "00001":
                 continue  # a later part of a model stored in pieces; the first part stands for all of them
