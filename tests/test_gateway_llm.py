@@ -1,3 +1,4 @@
+import dataclasses
 import asyncio
 import json
 import socket
@@ -183,9 +184,28 @@ async def test_request_defaults_fill_in_only_what_the_client_left_out(rig, aioht
     assert "top_p" not in sent["a"]  # a default for another name is not applied
 
 
-def test_the_plain_route_allows_longer_replies_than_the_roleplay_route_by_default():
-    # a thinking model spends over a thousand tokens before it answers, so the plain cap must leave room for that
-    assert Settings().max_tokens_cap_plain >= 4 * Settings().max_tokens_cap
+def test_the_plain_route_has_no_reply_limit_by_default_and_roleplay_keeps_its_short_one():
+    # a thinking model on "high" thought for all of 8192 tokens and never answered; roleplay wants short replies on purpose
+    settings = Settings()
+    assert settings.max_tokens_for(Route(1, "llm", "plain")) is None and settings.max_tokens_for(Route(2, "llm", "rp")) == 1024
+    assert settings.max_tokens_for(Route(3, "llm", "plain", max_tokens=500)) == 500  # a door's own limit still holds
+    from ratatosk.settings import settings_from_dict
+    assert settings_from_dict({"max_tokens_cap_plain": 8192}).max_tokens_cap_plain == 0  # the old saved default means none
+    assert settings_from_dict({"max_tokens_cap_plain": 6000}).max_tokens_cap_plain == 6000  # a chosen one is kept
+
+
+async def test_no_limit_sends_none_and_reserves_room_for_thinking(rig, aiohttp_client):
+    rig.settings.max_tokens_cap_plain, rig.settings.reply_reserve, rig.settings.thinking_reserve = 0, 2048, 16384
+    client = await client_for(aiohttp_client, rig)
+    ask = {"model": "alpha", "messages": [{"role": "user", "content": "hi"}]}
+    await (await client.post("/v1/chat/completions", json=ask)).read()
+    assert "max_tokens" not in [e for e in rig.log() if e["event"] == "request"][-1]["body"]  # runs until the context is full
+    assert rig.db.recent(1)[0]["ctx"] == 8192  # this test model does not think: the small reserve
+    rig.models = [dataclasses.replace(rig.models[0], capabilities={"reasoning": True})]
+    await (await client.post("/v1/chat/completions", json=ask)).read()
+    assert rig.db.recent(1)[0]["ctx"] == 32768  # room for a long think, picked before the request runs
+    await (await client.post("/v1/chat/completions", json={**ask, "chat_template_kwargs": {"enable_thinking": False}})).read()
+    assert rig.db.recent(1)[0]["ctx"] == 32768  # thinking off needs only 8192, and a bucket shrinks only after quiet minutes
 
 
 @pytest.mark.parametrize("profile, asked, allowed", [("plain", 65536, 4000), ("plain", None, 4000), ("rp", 65536, 1000), ("rp", None, 1000)])

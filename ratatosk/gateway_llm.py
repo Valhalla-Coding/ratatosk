@@ -106,6 +106,17 @@ def _asked_tokens(body: dict) -> int | None:
     return next((v for v in map(positive, (body.get(k) for k in LENGTH_FIELDS)) if v), None)
 
 
+def _thinks(body: dict, can_reason: bool) -> bool:
+    """Will the model think before it answers? Unless the request (or the door) turned thinking off, a model that can, does."""
+    if not can_reason:
+        return False
+    kwargs, think = body.get("chat_template_kwargs") or {}, body.get("thinking")
+    reasoning = body.get("reasoning")
+    effort = body.get("reasoning_effort") or (reasoning.get("effort") if isinstance(reasoning, dict) else None)
+    return not (kwargs.get("enable_thinking") is False or body.get("think") is False or effort in ("none", "minimal")
+                or (isinstance(think, dict) and think.get("type") == "disabled"))
+
+
 def _capped_tokens(body: dict, cap: int) -> int:
     """The reply length to allow: what the client asked for, never more than the cap."""
     return min(_asked_tokens(body) or cap, cap)  # -1 would mean "until the context is full" to llama-server
@@ -276,10 +287,14 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
         asked = _asked_tokens(body)
         who = rank_of(request).who or request.remote or "?"
         key = (who, model.id)
-        capped = _capped_tokens(body, max(ctx.settings.max_tokens_for(live()), roofs.get(key, 0)))
-        for field in LENGTH_FIELDS:  # the cap goes into whatever this API calls the reply length, and into any other the client set
-            if field in body or field == CAP_FIELD.get(request.path):
-                body[field] = capped
+        limit = ctx.settings.max_tokens_for(live())
+        if limit and key in roofs:
+            limit = max(limit, roofs[key])
+        capped = _capped_tokens(body, limit) if limit else asked  # None: no limit, the reply runs until the context is full
+        if capped is not None:
+            for field in LENGTH_FIELDS:  # the cap goes into whatever this API calls the reply length, and into any other the client set
+                if field in body or field == CAP_FIELD.get(request.path):
+                    body[field] = capped
         text = _prompt_text(body)
         if body.get("tools"):  # coding agents send thousands of tokens of tool definitions; they fill the context too
             text += "\n" + json.dumps(body["tools"])
@@ -289,7 +304,8 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
         if prompt_tokens is None:
             prompt_tokens = len(text) // 3
         prompt_tokens += pictures * ctx.settings.image_max_tokens  # the engine cannot count these ahead; assume the most
-        reserve = capped if key in roofs else min(capped, ctx.settings.reply_reserve)  # a raised roof needs the room too
+        room = ctx.settings.thinking_reserve if _thinks(body, getattr(model, "capabilities", {}).get("reasoning", False)) else ctx.settings.reply_reserve
+        reserve = room if capped is None else capped if key in roofs else min(capped, room)  # a raised roof needs the room too
         needed = max(needed_ctx(prompt_tokens, reserve), floors.get(key, 0))  # otherwise a longer reply simply ends at the context limit
         if needed > ctx.scheduler.limit_bucket():
             return _error(413, f"the request needs about {needed} tokens of context; the limit is {ctx.scheduler.limit_bucket()}")
@@ -342,7 +358,7 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
         finally:
             whole = bytes(raw) + (b"\n" + bytes(tail) if tail else b"")  # a line cut at the seam is skipped
             reply, out_tokens, speed = parse_reply(whole, content_type)
-            ran_out = out_tokens is not None and out_tokens < capped  # the context ended first
+            ran_out = out_tokens is not None and (capped is None or out_tokens < capped)  # the context ended first
             if status == "ok" and (ran_out or asked is None or asked > capped) and hit_limit(whole, content_type):  # not a limit the client chose
                 status, error = "limit", raise_roof(key, capped, out_tokens, prompt_tokens)
             ctx.db.log_request(str(route.port), route.profile, model.id,
@@ -354,11 +370,11 @@ def make_llm_app(route: Route, ctx: AppContext) -> web.Application:
                                prompt_text=_clip(text), reply_text=reply or None,
                                skills=", ".join(injected["names"]) if injected and injected["names"] else None, skills_tokens=added)
 
-    def raise_roof(key: tuple[str, str], capped: int, written: int | None, prompt_tokens: int) -> str:
+    def raise_roof(key: tuple[str, str], capped: int | None, written: int | None, prompt_tokens: int) -> str:
         """After a reply ran out of room: make the next one from the same client and model fit, and say what was done."""
         largest = ctx.scheduler.limit_bucket()
         loaded = ctx.engine.loaded[1] if ctx.engine.loaded else 0
-        if written is None or written >= capped:  # Ratatosk's own reply limit ran out, often on a long think
+        if capped is not None and (written is None or written >= capped):  # Ratatosk's own reply limit ran out, often on a long think
             room = int(largest / 1.25) - prompt_tokens  # what still fits beside the prompt in the largest context
             more = min(capped * 2, room)
             if more <= capped:

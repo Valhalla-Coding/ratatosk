@@ -164,7 +164,7 @@ async def test_priority_and_door_settings_roundtrip(rig):
     assert resp.status == 200, await resp.text()
     assert rig.settings.rules() == lines and rig.settings.routes[0].max_tokens == 777
     assert load_settings(rig.path).routes[0].allow["vision"] is False
-    bad = await rig.client.put("/api/settings", json={"routes": [{"port": 11434, "kind": "llm", "max_tokens": 0}]})
+    bad = await rig.client.put("/api/settings", json={"routes": [{"port": 11434, "kind": "llm", "max_tokens": -1}]})
     assert bad.status == 400
 
 

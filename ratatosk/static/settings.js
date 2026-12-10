@@ -108,13 +108,15 @@ function doorRow(r, i) {
     const [, kind, profile] = PURPOSES[+purpose.value];
     r.kind = kind; r.profile = profile;
     if (kind === "image") { r.backend = r.backend || "comfyui"; r.address = r.address || "http://127.0.0.1:8189"; }
-    if (kind === "llm") { r.max_tokens = profile === "rp" ? 1024 : 8192; r.allow = r.allow || { vision: true, reasoning: true, tools: true }; }
+    if (kind === "llm") { r.max_tokens = profile === "rp" ? 1024 : 0; r.allow = r.allow || { vision: true, reasoning: true, tools: true }; }
     drawDoors(); drawPriority(); updateBar();
   };
   const words = el("small", { className: "dim" });
-  const reply = el("input", { type: "number", value: r.max_tokens ?? (r.profile === "rp" ? S.max_tokens_cap : S.max_tokens_cap_plain), ariaLabel: "Longest reply in tokens" });
-  const showWords = () => words.textContent = "≈ " + Math.round(reply.value * 0.75).toLocaleString() + " words";
-  reply.oninput = () => { r.max_tokens = +reply.value; showWords(); updateBar(); };
+  const limit = r.max_tokens ?? (r.profile === "rp" ? S.max_tokens_cap : S.max_tokens_cap_plain);
+  const reply = el("input", { type: "number", min: 0, value: limit || "", placeholder: "no limit", ariaLabel: "Longest reply in tokens, empty for no limit" });
+  const showWords = () => words.textContent = +reply.value ? "≈ " + Math.round(reply.value * 0.75).toLocaleString() + " words"
+    : "runs until done or the context is full; empty is best for models that think";
+  reply.oninput = () => { r.max_tokens = Math.max(0, Math.round(+reply.value) || 0); showWords(); updateBar(); };
   showWords();
   const allow = r.allow || { vision: true, reasoning: true, tools: true };
   const feats = el("fieldset", { className: "textonly" }, el("legend", { textContent: "Allowed on this door" }),
@@ -685,6 +687,7 @@ function drawFields() {
   document.getElementById("gpu-adv").replaceChildren(
     numField("CPU threads", "threads", "", "Fewer is often faster when the GPU does the work."),
     numField("Room kept free for a reply", "reply_reserve", "tokens"),
+    numField("…when the model thinks first", "thinking_reserve", "tokens", "Picked before the request runs, so a long think fits without a reload. More room is slower on a small GPU."),
     numField("Most one picture may cost", "image_max_tokens", "tokens"));
   document.getElementById("hist-fields").replaceChildren(numField("Keep prompts and replies for the newest", "keep_content", "requests", "Older ones keep their numbers but lose their text."));
   document.getElementById("adv-fields").replaceChildren(

@@ -18,8 +18,8 @@ from ratatosk import machine, modelstore, problems, skills, skillstore, tuner
 from ratatosk.gateway_llm import AppContext
 from ratatosk.settings import IMAGE_BACKENDS, Settings, save_settings, settings_from_dict
 
-INT_FIELDS = ("ui_port", "engine_port", "max_tokens_cap", "max_tokens_cap_plain", "idle_minutes", "reserve_gb", "image_wait_seconds", "skills_budget", "threads",
-              "keep_content", "image_max_tokens", "reply_reserve")
+INT_FIELDS = ("ui_port", "engine_port", "max_tokens_cap", "idle_minutes", "reserve_gb", "image_wait_seconds", "skills_budget", "threads",
+              "keep_content", "image_max_tokens", "reply_reserve", "thinking_reserve")
 STR_FIELDS = ("github_api_url", "github_raw_url", "engine_dir", "default_model", "data_dir", "hf_base_url")
 PORT_FIELDS = ("ui_port", "engine_port")
 # the page has no password: what decides which program runs, or where files and downloads come from, is set in
@@ -140,6 +140,8 @@ def validate_settings(data) -> None:
     for key in INT_FIELDS:
         if key in data and (isinstance(data[key], bool) or not isinstance(data[key], int) or data[key] < 1):
             raise ValueError(f"{key} must be a positive whole number")
+    if "max_tokens_cap_plain" in data and (isinstance(data["max_tokens_cap_plain"], bool) or not isinstance(data["max_tokens_cap_plain"], int) or data["max_tokens_cap_plain"] < 0):
+        raise ValueError("max_tokens_cap_plain must be a whole number, 0 for no limit")
     for key in PORT_FIELDS:
         if key in data and not _is_port(data[key]):
             raise ValueError(f"{key} must be a port number from 1 to 65535")
@@ -169,8 +171,8 @@ def validate_settings(data) -> None:
         if route.get("profile", "plain") not in PROFILES:
             raise ValueError(f"route profile must be one of {PROFILES}")
         limit = route.get("max_tokens")
-        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
-            raise ValueError("a door's longest reply must be a positive whole number")
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0):
+            raise ValueError("a door's longest reply must be a whole number, 0 for no limit")
         _validate_image_route(route)
         allow = route.get("allow", {})
         if not (isinstance(allow, dict) and set(allow) <= set(FEATURES) and all(isinstance(v, bool) for v in allow.values())):

@@ -12,7 +12,7 @@ class Route:
     port: int
     kind: str  # "llm" or "image"
     profile: str = "plain"  # "plain" or "rp"
-    max_tokens: int | None = None  # longest reply on this door; None falls back to the old per-purpose caps
+    max_tokens: int | None = None  # longest reply on this door, 0 for no limit; None falls back to the per-purpose caps
     allow: dict = field(default_factory=lambda: {"vision": True, "reasoning": True, "tools": True})
     name: str = ""  # shown instead of the default name
     backend: str = ""  # image doors: a key of IMAGE_BACKENDS
@@ -52,7 +52,7 @@ class Settings:
     default_model: str = ""
     aliases: dict = field(default_factory=dict)
     max_tokens_cap: int = 1024  # longest reply on a roleplay route
-    max_tokens_cap_plain: int = 8192  # on other routes; a thinking model spends a thousand tokens or more before it answers
+    max_tokens_cap_plain: int = 0  # on other routes; 0 is no limit: a reply runs until it is done or the context is full
     idle_minutes: int = 30
     reserve_gb: int = 5
     image_wait_seconds: int = 600
@@ -61,6 +61,7 @@ class Settings:
     mmproj_files: dict = field(default_factory=dict)  # model id -> vision file, for a model with none beside it
     image_max_tokens: int = 512  # most context one picture may take (a real camera frame measured about 500); larger ones are scaled down
     reply_reserve: int = 2048  # context kept free for a reply when sizing the engine; a 32k context halves the text speed here
+    thinking_reserve: int = 16384  # the same for a model that thinks first: a long think on "high" runs to 8,000 tokens and more
     mmproj_on_gpu: bool = False  # on the 8 GB GPU the projector costs half the text speed; on the CPU a picture takes longer
     request_defaults: dict = field(default_factory=dict)  # model name or id -> request fields to add when the client left them out
     tuned_off: list = field(default_factory=list)  # model ids whose benchmark result is not applied
@@ -74,8 +75,10 @@ class Settings:
     def rules(self) -> list[dict]:
         return default_priority(self.routes) if self.priority is None else self.priority
 
-    def max_tokens_for(self, route: Route) -> int:
-        return route.max_tokens or (self.max_tokens_cap if route.profile == "rp" else self.max_tokens_cap_plain)
+    def max_tokens_for(self, route: Route) -> int | None:
+        """The longest reply this door allows, or None for no limit."""
+        limit = route.max_tokens if route.max_tokens is not None else self.max_tokens_cap if route.profile == "rp" else self.max_tokens_cap_plain
+        return limit or None
 
 
 def load_settings(path: Path) -> Settings:
@@ -88,6 +91,8 @@ def load_settings(path: Path) -> Settings:
 def settings_from_dict(data: dict) -> Settings:
     known = {f.name for f in fields(Settings)}
     kwargs = {k: v for k, v in data.items() if k in known and k != "routes"}
+    if kwargs.get("max_tokens_cap_plain") == 8192:  # the old default, saved by every install; the page never offered to change it
+        kwargs["max_tokens_cap_plain"] = 0
     if "routes" in data:
         route_keys = {f.name for f in fields(Route)}
         legacy = data.get("comfy_url", "http://127.0.0.1:8189")  # before every image door had its own address
