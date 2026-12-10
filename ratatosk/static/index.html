@@ -191,8 +191,12 @@
 <script>
 const $ = id => document.getElementById(id);
 
+const scrollAt = {};  // each tab comes back where it was left
 function show(name) {
+  const from = ["now","settings"].find(s => $(s).classList.contains("on"));
+  if (from && from !== name) scrollAt[from] = scrollY;
   for (const s of ["now","settings"]) { $(s).classList.toggle("on", s === name); $("tab-" + s).classList.toggle("on", s === name); }
+  if (from !== name) scrollTo({ top: scrollAt[name] || 0, behavior: "instant" });
   if (name === "settings") { loadSettings(); if (window.tocSync) requestAnimationFrame(tocSync); }
 }
 const CHEVRON = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -417,8 +421,8 @@ async function refresh() {
   try {
     const d = await (await fetch("/api/status")).json();
     $("build").textContent = d.build ? "build " + d.build : "";
-    $("build").append(d.update?.state === "available" ? el("a", { href: "#", textContent: " · update available", onclick: e => { e.preventDefault(); show("settings"); location.hash = "s-updates"; } }) : "");
-    $("build").append(d.problems ? el("a", { href: "#", className: "err", textContent: " · " + d.problems + (d.problems === 1 ? " problem" : " problems"), onclick: e => { e.preventDefault(); show("settings"); location.hash = "s-problems"; } }) : "");
+    $("build").append(d.update?.state === "available" ? el("a", { href: "#", textContent: " · update available", onclick: e => { e.preventDefault(); show("settings"); $("s-updates").scrollIntoView(); } }) : "");
+    $("build").append(d.problems ? el("a", { href: "#", className: "err", textContent: " · " + d.problems + (d.problems === 1 ? " problem" : " problems"), onclick: e => { e.preventDefault(); show("settings"); $("s-problems").scrollIntoView(); } }) : "");
     doorNames = Object.fromEntries(Object.entries(d.doors || {}).map(([port, v]) => [port, v.name]));
     drawNow(d); drawGpu(d); drawEngine(d); drawQueue(d);
     setRecent(d.recent); tickTimes();
