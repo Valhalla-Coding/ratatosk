@@ -65,7 +65,7 @@ class Settings:
     request_defaults: dict = field(default_factory=dict)  # model name or id -> request fields to add when the client left them out
     tuned_off: list = field(default_factory=list)  # model ids whose benchmark result is not applied
     skills_budget: int = 600  # tokens the selected skills may add before the Skills window warns
-    github_api_url: str = "https://api.github.com"  # where "add a skill" and the update check look; changed in tests
+    github_api_url: str = "https://api.github.com"  # where "add a skill" looks; changed in tests. Updates use fixed addresses
     github_raw_url: str = "https://raw.githubusercontent.com"
     update_check: bool = True  # look for new commits on GitHub once a day; the Check now button works either way
     engine_auto_update: bool = True  # install a newer llama.cpp by itself when the daily check finds one

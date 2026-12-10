@@ -131,3 +131,10 @@ async def test_a_failed_download_or_pull_is_reported_in_the_progress(github, tmp
         broken = Updates(Settings(), session, "abc1234", root=tmp_path)  # an empty folder: git has nothing to pull
         with pytest.raises(UpdateError, match="git pull failed"):
             await broken.apply()
+
+
+def test_the_update_address_is_not_a_setting():
+    # the settings page has no password, so anyone on the network could otherwise point "Update now" at their own code
+    import inspect
+    from ratatosk import updates
+    assert "github_api_url" not in inspect.getsource(updates) and updates.API == "https://api.github.com"

@@ -12,6 +12,7 @@ from ratatosk.engine import NO_WINDOW
 from ratatosk.settings import Settings
 
 REPO = "Valhalla-Coding/ratatosk"  # fixed on purpose: where code comes from must not be a setting anyone on the network can edit
+API = "https://api.github.com"  # fixed for the same reason; tests pass their own through `api`
 DAY_SECONDS = 24 * 3600
 STEPS = (("Downloading", 1), ("Installing", 2), ("Restarting", 3))  # what the progress bar shows
 HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "ratatosk-update-check"}
@@ -51,7 +52,7 @@ class Updates:
         repo, sha = REPO, self.build.split()[0]
         if self.build == "dev":
             return self._done("unknown", "This copy does not know which commit it is, so it cannot be compared.")
-        url = f"{(self._api or self.settings.github_api_url).rstrip('/')}/repos/{repo}/compare/{sha}...main"
+        url = f"{(self._api or API).rstrip('/')}/repos/{repo}/compare/{sha}...main"
         try:
             async with self._session.get(url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=15)) as resp:
                 if resp.status == 404:
@@ -90,7 +91,7 @@ class Updates:
 
     async def _download(self, into: Path) -> Path:
         """The newest code from GitHub, unpacked under `into`; returns the folder that holds pyproject.toml."""
-        url = f"{(self._api or self.settings.github_api_url).rstrip('/')}/repos/{REPO}/tarball/main"
+        url = f"{(self._api or API).rstrip('/')}/repos/{REPO}/tarball/main"
         try:
             async with self._session.get(url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=120)) as resp:
                 resp.raise_for_status()
